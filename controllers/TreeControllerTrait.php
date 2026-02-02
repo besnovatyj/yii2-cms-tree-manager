@@ -441,13 +441,15 @@ trait TreeControllerTrait
 
         $data = Yii::$app->request->post();
 
-        if (!isset($data['nodeId'])) {
+        $nodeId = $this->extractNodeId($data);
+
+        if (!$nodeId) {
             throw new BadRequestHttpException('nodeId is required');
         }
 
         try {
             $service = $this->getTreeService();
-            $node = $service->getNode($data['nodeId']);
+            $node = $service->getNode($nodeId);
 
             // Сохраняем старое дерево до перемещения
             $oldTreeId = $node->tree;
@@ -459,7 +461,7 @@ trait TreeControllerTrait
 
             Yii::debug([
                 'action' => 'move',
-                'nodeId' => $data['nodeId'],
+                'nodeId' => $nodeId,
                 'targetParentId' => $targetParentId,
                 'position' => $position,
                 'referenceId' => $referenceId,
@@ -468,7 +470,7 @@ trait TreeControllerTrait
             ], 'tree-widget');
 
             // Перемещаем через сервис
-            $node = $service->moveNode($data['nodeId'], $targetParentId, $position, $referenceId);
+            $node = $service->moveNode($nodeId, $targetParentId, $position, $referenceId);
 
             // Генерируем патч со всеми затронутыми узлами
             $patch = $this->generatePatchAfterMove($node, $oldTreeId);
