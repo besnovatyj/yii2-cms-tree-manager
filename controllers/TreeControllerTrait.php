@@ -210,6 +210,38 @@ trait TreeControllerTrait
     }
 
     /**
+     * Извлечь nodeId из данных (поддерживает оба формата)
+     *
+     * @param array $data
+     * @return int|null
+     */
+    protected function extractNodeId(array $data): ?int
+    {
+        // Для inline виджета - id или nodeId в корне
+        if (isset($data['id']) && $data['id'] !== 'null' && $data['id'] !== '' && $data['id'] !== 0) {
+            return (int)$data['id'];
+        }
+
+        if (isset($data['nodeId']) && $data['nodeId'] !== 'null' && $data['nodeId'] !== '' && $data['nodeId'] !== 0) {
+            return (int)$data['nodeId'];
+        }
+
+        // Ищем в вложенных данных формы (например, MenuItemForm[nodeId] или MenuItemForm[id])
+        foreach ($data as $key => $value) {
+            if (is_array($value)) {
+                if (isset($value['id']) && $value['id'] !== 'null' && $value['id'] !== '' && $value['id'] !== 0) {
+                    return (int)$value['id'];
+                }
+                if (isset($value['nodeId']) && $value['nodeId'] !== 'null' && $value['nodeId'] !== '' && $value['nodeId'] !== 0) {
+                    return (int)$value['nodeId'];
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Отрендерить форму создания узла
      *
      * @param int|null $parentId ID родительского узла
@@ -644,16 +676,17 @@ trait TreeControllerTrait
     {
         Yii::$app->response->format = Response::FORMAT_JSON;
 
-        $mode = Yii::$app->request->post('mode');
+        $data = Yii::$app->request->post();
+        $mode = $data['mode'] ?? null;
 
         if ($mode === 'create') {
             return $this->actionCreate();
         } elseif ($mode === 'edit') {
-            $id = Yii::$app->request->post('id');
+            $id = $this->extractNodeId($data);
             if (!$id) {
                 throw new BadRequestHttpException('id is required for edit mode');
             }
-            return $this->actionUpdate((int)$id);
+            return $this->actionUpdate($id);
         } else {
             throw new BadRequestHttpException('Invalid mode');
         }

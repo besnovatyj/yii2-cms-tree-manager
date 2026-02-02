@@ -133,7 +133,7 @@ class TreeDataSource
     }
 
     /**
-     * Преобразовать модель в DTO для виджета
+     * Преобразовать модель в DTO для TypeScript виджета
      *
      * @param Node $model
      * @return array TreeNodeDto
