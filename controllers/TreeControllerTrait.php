@@ -6,6 +6,9 @@ namespace common\treeModule\controllers;
 
 use common\treeModule\TreeDataSource;
 use common\treeModule\entities\Node;
+use common\treeModule\forms\BaseTreeNodeForm;
+use common\treeModule\forms\TreeNodeFormInterface;
+use common\treeModule\services\TreeServiceInterface;
 use Throwable;
 use Yii;
 use yii\db\Exception;
@@ -22,9 +25,24 @@ use yii\web\Response;
  * {
  *     use TreeControllerTrait;
  *
+ *     private MenuService $service;
+ *     public ?string $createFormClass = MenuItemForm::class;
+ *     public ?string $updateFormClass = MenuItemForm::class;
+ *
+ *     public function __construct($id, $module, MenuService $service, $config = [])
+ *     {
+ *         $this->service = $service;
+ *         parent::__construct($id, $module, $config);
+ *     }
+ *
  *     protected function getTreeModelClass(): string
  *     {
  *         return Menu::class;
+ *     }
+ *
+ *     protected function getTreeService(): TreeServiceInterface
+ *     {
+ *         return $this->service;
  *     }
  *
  *     protected function getTreeDataSource(): TreeDataSource
@@ -36,25 +54,23 @@ use yii\web\Response;
  *             }
  *         );
  *     }
- *
- *     protected function createNodeFromRequest(array $data): ActiveRecord
- *     {
- *         return Menu::createMenuItem(
- *             $data['name'],
- *             $data['url'],
- *             $data['status'] ?? 1
- *         );
- *     }
- *
- *     protected function updateNodeFromRequest(ActiveRecord $node, array $data): void
- *     {
- *         $node->editMenuItem($data['name'], $data['url'], $data['status'] ?? 1);
- *     }
  * }
  * ```
  */
 trait TreeControllerTrait
 {
+    /**
+     * Класс формы создания узла
+     * @var string|null
+     */
+    public ?string $createFormClass = null;
+
+    /**
+     * Класс формы редактирования узла
+     * @var string|null
+     */
+    public ?string $updateFormClass = null;
+
     /**
      * Получить класс модели для дерева
      *
@@ -68,20 +84,69 @@ trait TreeControllerTrait
     abstract protected function getTreeDataSource(): TreeDataSource;
 
     /**
-     * Создать узел из данных запроса
+     * Получить сервис управления деревом
      *
-     * @param array $data Данные из POST
-     * @return Node
+     * @return TreeServiceInterface
      */
-    abstract protected function createNodeFromRequest(array $data): Node;
+    abstract protected function getTreeService(): TreeServiceInterface;
 
     /**
-     * Обновить узел из данных запроса
+     * Создать форму создания узла
      *
-     * @param Node $node
-     * @param array $data Данные из POST
+     * @param int|null $parentId ID родителя
+     * @return TreeNodeFormInterface
      */
-    abstract protected function updateNodeFromRequest(Node $node, array $data): void;
+    protected function createFormInstance(?int $parentId = null): TreeNodeFormInterface
+    {
+        $formClass = $this->createFormClass ?? BaseTreeNodeForm::class;
+        $form = new $formClass();
+
+        // Устанавливаем parentId
+        if (property_exists($form, 'parentId')) {
+            $form->parentId = $parentId;
+        } elseif (property_exists($form, 'rootId')) {
+            $form->rootId = $parentId;
+        }
+
+        return $form;
+    }
+
+    /**
+     * Создать форму редактирования узла
+     *
+     * @param Node $node Редактируемый узел
+     * @return TreeNodeFormInterface
+     */
+    protected function updateFormInstance(Node $node): TreeNodeFormInterface
+    {
+        $formClass = $this->updateFormClass ?? BaseTreeNodeForm::class;
+
+        // Если форма поддерживает инициализацию из модели (конструктор с параметром)
+        if (method_exists($formClass, '__construct')) {
+            $reflection = new \ReflectionClass($formClass);
+            $constructor = $reflection->getConstructor();
+            if ($constructor && $constructor->getNumberOfParameters() > 0) {
+                // Вызываем конструктор с моделью
+                return new $formClass($node);
+            }
+        }
+
+        // Иначе создаем форму и заполняем атрибуты вручную
+        $form = new $formClass();
+        if (property_exists($form, 'nodeId')) {
+            $form->nodeId = $node->id;
+        }
+        if (property_exists($form, 'parentId')) {
+            $form->parentId = $node->parent ? $node->parent->id : null;
+        } elseif (property_exists($form, 'rootId')) {
+            $form->rootId = $node->parent ? $node->parent->id : null;
+        }
+        if (property_exists($form, 'status')) {
+            $form->status = $node->status;
+        }
+
+        return $form;
+    }
 
     /**
      * Отрендерить форму создания узла
@@ -141,27 +206,25 @@ trait TreeControllerTrait
             throw new BadRequestHttpException('No data provided');
         }
 
-        $node = $this->createNodeFromRequest($data);
+        // Создаем форму
+        $parentId = isset($data['parentId']) && $data['parentId'] !== 'null' && $data['parentId'] !== ''
+            ? (int)$data['parentId']
+            : null;
+        $form = $this->createFormInstance($parentId);
 
-        $transaction = Yii::$app->db->beginTransaction();
+        // Загружаем данные и валидируем
+        if (!$form->load($data, '') || !$form->validate()) {
+            return [
+                'success' => false,
+                'errors' => $form->getErrors(),
+                'message' => 'Validation failed',
+            ];
+        }
+
         try {
-            // Если указан parentId, добавляем как child
-            if (isset($data['parentId']) && $data['parentId'] !== 'null') {
-                /** @var $modelClass Node */
-                $modelClass = $this->getTreeModelClass();
-                $parent = $modelClass::findOne($data['parentId']);
-
-                if (!$parent) {
-                    throw new NotFoundHttpException('Parent node not found');
-                }
-
-                $node->appendTo($parent);
-            } else {
-                // Иначе создаём root
-                $node->makeRoot();
-            }
-            $node->save(); // я добавил, кажется paulzi не сохраняет сам модели
-            $transaction->commit();
+            // Создаем через сервис
+            $service = $this->getTreeService();
+            $node = $service->createNode($form);
 
             // Возвращаем патч для обновления дерева
             return [
@@ -169,9 +232,13 @@ trait TreeControllerTrait
                 'node' => $this->getTreeDataSource()->modelToDto($node),
                 'patch' => $this->generatePatchAfterCreate($node),
             ];
+
         } catch (\Exception $e) {
-            $transaction->rollBack();
-            throw $e;
+            Yii::error($e->getMessage(), __METHOD__);
+            return [
+                'success' => false,
+                'message' => $e->getMessage(),
+            ];
         }
     }
 
@@ -188,26 +255,30 @@ trait TreeControllerTrait
     {
         Yii::$app->response->format = Response::FORMAT_JSON;
 
-        /** @var $modelClass Node */
-        $modelClass = $this->getTreeModelClass();
-        $node = $modelClass::findOne($id);
-
-        if (!$node) {
-            throw new NotFoundHttpException('Node not found');
-        }
-
         $data = Yii::$app->request->post();
 
         if (empty($data)) {
             throw new BadRequestHttpException('No data provided');
         }
 
-        $transaction = Yii::$app->db->beginTransaction();
         try {
-            $this->updateNodeFromRequest($node, $data);
-            $node->save(false);
+            $service = $this->getTreeService();
+            $node = $service->getNode($id);
 
-            $transaction->commit();
+            // Создаем форму с данными узла
+            $form = $this->updateFormInstance($node);
+
+            // Загружаем новые данные
+            if (!$form->load($data, '') || !$form->validate()) {
+                return [
+                    'success' => false,
+                    'errors' => $form->getErrors(),
+                    'message' => 'Validation failed',
+                ];
+            }
+
+            // Обновляем через сервис
+            $node = $service->updateNode($form);
 
             return [
                 'success' => true,
@@ -216,9 +287,13 @@ trait TreeControllerTrait
                     'updatedNodes' => [$this->getTreeDataSource()->modelToDto($node)],
                 ],
             ];
+
         } catch (\Exception $e) {
-            $transaction->rollBack();
-            throw $e;
+            Yii::error($e->getMessage(), __METHOD__);
+            return [
+                'success' => false,
+                'message' => $e->getMessage(),
+            ];
         }
     }
 
@@ -234,23 +309,16 @@ trait TreeControllerTrait
     {
         Yii::$app->response->format = Response::FORMAT_JSON;
 
-        /** @var $modelClass Node */
-        $modelClass = $this->getTreeModelClass();
-        $node = $modelClass::findOne($id);
-
-        if (!$node) {
-            throw new NotFoundHttpException('Node not found');
-        }
-
-        $transaction = Yii::$app->db->beginTransaction();
         try {
+            $service = $this->getTreeService();
+            $node = $service->getNode($id);
+
             // Собираем ID удаляемых узлов (включая потомков)
-            $removedIds = $node->getDescendants()->select('id')->all();
+            $removedIds = array_map(function($n) { return $n->id; }, $node->getDescendants()->all());
             $removedIds[] = $node->id;
 
-            $node->deleteWithChildren();
-
-            $transaction->commit();
+            // Удаляем через сервис (режим 'subtree' - с потомками)
+            $service->deleteNode($id, 'subtree');
 
             return [
                 'success' => true,
@@ -258,9 +326,13 @@ trait TreeControllerTrait
                     'removedNodeIds' => $removedIds,
                 ],
             ];
+
         } catch (\Exception $e) {
-            $transaction->rollBack();
-            throw $e;
+            Yii::error($e->getMessage(), __METHOD__);
+            return [
+                'success' => false,
+                'message' => $e->getMessage(),
+            ];
         }
     }
 
@@ -282,23 +354,17 @@ trait TreeControllerTrait
             throw new BadRequestHttpException('nodeId is required');
         }
 
-        /** @var $modelClass Node */
-        $modelClass = $this->getTreeModelClass();
-        $node = $modelClass::findOne($data['nodeId']);
-
-        if (!$node) {
-            throw new NotFoundHttpException('Node not found');
-        }
-
-        $transaction = Yii::$app->db->beginTransaction();
         try {
+            $service = $this->getTreeService();
+            $node = $service->getNode($data['nodeId']);
+
             // Сохраняем старое дерево до перемещения
             $oldTreeId = $node->tree;
 
             // Нормализуем пустые строки в null
-            $targetParentId = !empty($data['targetParentId']) ? $data['targetParentId'] : null;
+            $targetParentId = !empty($data['targetParentId']) ? (int)$data['targetParentId'] : null;
             $position = $data['position'] ?? 'inside';
-            $referenceId = !empty($data['referenceId']) ? $data['referenceId'] : null;
+            $referenceId = !empty($data['referenceId']) ? (int)$data['referenceId'] : null;
 
             Yii::debug([
                 'action' => 'move',
@@ -310,41 +376,8 @@ trait TreeControllerTrait
                 'raw_data' => $data
             ], 'tree-widget');
 
-            if ($position === 'inside') {
-                // Перемещаем внутрь targetParent
-                if ($targetParentId === null) {
-                    // Делаем root
-                    $node->makeRoot();
-                } else {
-                    $parent = $modelClass::findOne($targetParentId);
-                    if (!$parent) {
-                        throw new NotFoundHttpException("Target parent not found: $targetParentId");
-                    }
-                    $node->appendTo($parent);
-                }
-            } else {
-                // Перемещаем before/after reference
-                if ($referenceId === null) {
-                    throw new BadRequestHttpException('referenceId is required for before/after position');
-                }
-
-                $reference = $modelClass::findOne($referenceId);
-                if (!$reference) {
-                    throw new NotFoundHttpException('Reference node not found');
-                }
-
-                if ($position === 'before') {
-                    $node->insertBefore($reference);
-                } else {
-                    $node->insertAfter($reference);
-                }
-            }
-
-            $node->save(); // я добавил, кажется paulzi не сохраняет сам модели
-            $transaction->commit();
-
-            // Обновляем модель из БД для получения актуальных значений после перемещения
-            $node->refresh();
+            // Перемещаем через сервис
+            $node = $service->moveNode($data['nodeId'], $targetParentId, $position, $referenceId);
 
             // Генерируем патч со всеми затронутыми узлами
             $patch = $this->generatePatchAfterMove($node, $oldTreeId);
@@ -353,9 +386,13 @@ trait TreeControllerTrait
                 'success' => true,
                 'patch' => $patch,
             ];
+
         } catch (\Exception $e) {
-            $transaction->rollBack();
-            throw $e;
+            Yii::error($e->getMessage(), __METHOD__);
+            return [
+                'success' => false,
+                'message' => $e->getMessage(),
+            ];
         }
     }
 
@@ -370,19 +407,12 @@ trait TreeControllerTrait
     {
         Yii::$app->response->format = Response::FORMAT_JSON;
 
-        /** @var $modelClass Node */
-        $modelClass = $this->getTreeModelClass();
-        $node = $modelClass::findOne($id);
-
-        if (!$node) {
-            throw new NotFoundHttpException('Node not found');
-        }
-
-        $transaction = Yii::$app->db->beginTransaction();
         try {
-            $node->status = $node->status ? 0 : 1;
-            $node->save(false);
-            $transaction->commit();
+            $service = $this->getTreeService();
+
+            // Переключаем статус через сервис
+            $node = $service->toggleStatus($id);
+
             return [
                 'success' => true,
                 'node' => $this->getTreeDataSource()->modelToDto($node),
@@ -390,9 +420,13 @@ trait TreeControllerTrait
                     'updatedNodes' => [$this->getTreeDataSource()->modelToDto($node)],
                 ],
             ];
+
         } catch (\Exception $e) {
-            $transaction->rollBack();
-            throw $e;
+            Yii::error($e->getMessage(), __METHOD__);
+            return [
+                'success' => false,
+                'message' => $e->getMessage(),
+            ];
         }
     }
 
