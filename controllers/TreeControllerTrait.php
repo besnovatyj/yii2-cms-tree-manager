@@ -9,6 +9,7 @@ use common\treeModule\entities\Node;
 use common\treeModule\forms\BaseTreeNodeForm;
 use common\treeModule\forms\TreeNodeFormInterface;
 use common\treeModule\services\TreeServiceInterface;
+use ReflectionException;
 use Throwable;
 use Yii;
 use yii\db\Exception;
@@ -116,6 +117,7 @@ trait TreeControllerTrait
      *
      * @param Node $node Редактируемый узел
      * @return TreeNodeFormInterface
+     * @throws ReflectionException
      */
     protected function updateFormInstance(Node $node): TreeNodeFormInterface
     {
@@ -146,6 +148,65 @@ trait TreeControllerTrait
         }
 
         return $form;
+    }
+
+    /**
+     * Универсальная загрузка данных в форму
+     *
+     * Поддерживает два формата:
+     * 1. Yii2 формат: ['FormClassName' => ['field' => 'value']]
+     * 2. Плоский формат: ['field' => 'value']
+     *
+     * @param TreeNodeFormInterface $form
+     * @param array $data
+     * @return bool
+     */
+    protected function loadFormData(TreeNodeFormInterface $form, array $data): bool
+    {
+        // Сначала пробуем загрузить с дефолтным formName (для серверных форм)
+        if ($form->load($data)) {
+            return true;
+        }
+
+        // Если не получилось, пробуем загрузить без formName (для inline виджета)
+        if ($form->load($data, '')) {
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * Извлечь parentId из данных (поддерживает оба формата)
+     *
+     * @param array $data
+     * @return int|null
+     */
+    protected function extractParentId(array $data): ?int
+    {
+        // Для inline виджета - parentId в корне
+        if (isset($data['parentId']) && $data['parentId'] !== 'null' && $data['parentId'] !== '') {
+            return (int)$data['parentId'];
+        }
+
+        // Для серверной формы - может быть в rootId
+        if (isset($data['rootId']) && $data['rootId'] !== 'null' && $data['rootId'] !== '' && $data['rootId'] !== 0) {
+            return (int)$data['rootId'];
+        }
+
+        // Ищем в вложенных данных формы
+        foreach ($data as $key => $value) {
+            if (is_array($value)) {
+                if (isset($value['parentId']) && $value['parentId'] !== 'null' && $value['parentId'] !== '') {
+                    return (int)$value['parentId'];
+                }
+                if (isset($value['rootId']) && $value['rootId'] !== 'null' && $value['rootId'] !== '' && $value['rootId'] !== 0) {
+                    return (int)$value['rootId'];
+                }
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -207,13 +268,11 @@ trait TreeControllerTrait
         }
 
         // Создаем форму
-        $parentId = isset($data['parentId']) && $data['parentId'] !== 'null' && $data['parentId'] !== ''
-            ? (int)$data['parentId']
-            : null;
+        $parentId = $this->extractParentId($data);
         $form = $this->createFormInstance($parentId);
 
         // Загружаем данные и валидируем
-        if (!$form->load($data, '') || !$form->validate()) {
+        if (!$this->loadFormData($form, $data) || !$form->validate()) {
             return [
                 'success' => false,
                 'errors' => $form->getErrors(),
@@ -269,7 +328,7 @@ trait TreeControllerTrait
             $form = $this->updateFormInstance($node);
 
             // Загружаем новые данные
-            if (!$form->load($data, '') || !$form->validate()) {
+            if (!$this->loadFormData($form, $data) || !$form->validate()) {
                 return [
                     'success' => false,
                     'errors' => $form->getErrors(),
