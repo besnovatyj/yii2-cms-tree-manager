@@ -84,6 +84,28 @@ trait TreeControllerTrait
     abstract protected function updateNodeFromRequest(Node $node, array $data): void;
 
     /**
+     * Отрендерить форму создания узла
+     *
+     * @param int|null $parentId ID родительского узла
+     * @return string HTML формы
+     */
+    protected function renderCreateForm(?int $parentId): string
+    {
+        throw new \BadMethodCallException('Method renderCreateForm() must be implemented when using serverForms');
+    }
+
+    /**
+     * Отрендерить форму редактирования узла
+     *
+     * @param Node $node
+     * @return string HTML формы
+     */
+    protected function renderEditForm(Node $node): string
+    {
+        throw new \BadMethodCallException('Method renderEditForm() must be implemented when using serverForms');
+    }
+
+    /**
      * Action: загрузить дочерние узлы (lazy loading)
      *
      * @param int $id ID родительского узла
@@ -473,5 +495,74 @@ trait TreeControllerTrait
                 $affectedNodes
             ),
         ];
+    }
+
+    /**
+     * Action: получить HTML форму для создания/редактирования
+     *
+     * @return array
+     * @throws NotFoundHttpException|BadRequestHttpException
+     */
+    public function actionGetForm(): array
+    {
+        Yii::$app->response->format = Response::FORMAT_JSON;
+
+        $mode = Yii::$app->request->get('mode');
+        $nodeId = Yii::$app->request->get('nodeId');
+        $parentId = Yii::$app->request->get('parentId');
+
+        if ($mode === 'create') {
+            $html = $this->renderCreateForm($parentId !== '' ? (int)$parentId : null);
+            $title = 'Create Node';
+        } elseif ($mode === 'edit') {
+            if (!$nodeId) {
+                throw new BadRequestHttpException('nodeId is required for edit mode');
+            }
+
+            /** @var $modelClass Node */
+            $modelClass = $this->getTreeModelClass();
+            $node = $modelClass::findOne($nodeId);
+
+            if (!$node) {
+                throw new NotFoundHttpException('Node not found');
+            }
+
+            $html = $this->renderEditForm($node);
+            $title = 'Edit Node';
+        } else {
+            throw new BadRequestHttpException('Invalid mode');
+        }
+
+        return [
+            'html' => $html,
+            'title' => $title,
+        ];
+    }
+
+    /**
+     * Action: отправить форму создания/редактирования
+     *
+     * @return array
+     * @throws NotFoundHttpException
+     * @throws BadRequestHttpException
+     * @throws Exception
+     */
+    public function actionSubmitForm(): array
+    {
+        Yii::$app->response->format = Response::FORMAT_JSON;
+
+        $mode = Yii::$app->request->post('mode');
+
+        if ($mode === 'create') {
+            return $this->actionCreate();
+        } elseif ($mode === 'edit') {
+            $id = Yii::$app->request->post('id');
+            if (!$id) {
+                throw new BadRequestHttpException('id is required for edit mode');
+            }
+            return $this->actionUpdate((int)$id);
+        } else {
+            throw new BadRequestHttpException('Invalid mode');
+        }
     }
 }

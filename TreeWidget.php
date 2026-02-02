@@ -67,6 +67,7 @@ class TreeWidget extends Widget
         'canUpdate' => true,
         'canDelete' => true,
         'canMove' => true,
+        'canToggleStatus' => true,
     ];
 
     /**
@@ -93,6 +94,54 @@ class TreeWidget extends Widget
      * @var string Storage key для localStorage
      */
     public string $storageKey = 'tree-widget-state';
+
+    /**
+     * @var string Storage type ('localStorage', 'sessionStorage', 'memory')
+     */
+    public string $storageType = 'localStorage';
+
+    /**
+     * @var array|null Конфигурация серверных форм
+     * Format:
+     * [
+     *     'enabled' => true,
+     *     'display' => 'modal', // 'modal' или 'bottomSheet'
+     *     'errorStrategy' => 'both', // 'fieldErrors', 'htmlReplace', 'both'
+     *     'operations' => [
+     *         'create' => true,
+     *         'edit' => true,
+     *     ],
+     *     'getFormUrl' => '/menu/form/get', // URL для получения формы (GET: mode, nodeId, parentId)
+     *     'submitFormUrl' => '/menu/form/submit', // URL для отправки формы (POST)
+     * ]
+     */
+    public ?array $serverForms = null;
+
+    /**
+     * @var array UI настройки
+     * Format:
+     * [
+     *     'locale' => 'ru',
+     *     'texts' => [
+     *         'create' => 'Создать',
+     *         'edit' => 'Редактировать',
+     *         ...
+     *     ],
+     *     'confirmDelete' => true,
+     *     'deleteModes' => ['subtree', 'reparent'],
+     * ]
+     */
+    public array $ui = [];
+
+    /**
+     * @var array Performance настройки
+     * Format:
+     * [
+     *     'debounceMs' => 300,
+     *     'throttleMs' => 100,
+     * ]
+     */
+    public array $performance = [];
 
     /**
      * @var array Дополнительные JS опции
@@ -150,7 +199,7 @@ class TreeWidget extends Widget
      */
     protected function buildConfig(array $nodes): array
     {
-        return [
+        $config = [
             'containerId' => $this->getId(),
             'dataSource' => [
                 'type' => 'api',
@@ -161,12 +210,38 @@ class TreeWidget extends Widget
             'display' => [
                 'titleField' => $this->titleField,
             ],
-            'storage' => $this->enablePersistence ? [
-                'type' => 'localStorage',
-                'key' => $this->storageKey . '-' . $this->getId(),
-            ] : null,
-            'options' => $this->jsOptions,
+            'csrfToken' => \Yii::$app->request->csrfToken,
         ];
+
+        // Storage
+        if ($this->enablePersistence) {
+            $config['storage'] = [
+                'type' => $this->storageType,
+                'key' => $this->storageKey . '-' . $this->getId(),
+            ];
+        }
+
+        // Server Forms
+        if ($this->serverForms !== null) {
+            $config['serverForms'] = $this->serverForms;
+        }
+
+        // UI
+        if (!empty($this->ui)) {
+            $config['ui'] = $this->ui;
+        }
+
+        // Performance
+        if (!empty($this->performance)) {
+            $config['performance'] = $this->performance;
+        }
+
+        // Дополнительные опции
+        if (!empty($this->jsOptions)) {
+            $config = array_merge($config, $this->jsOptions);
+        }
+
+        return $config;
     }
 
     /**
