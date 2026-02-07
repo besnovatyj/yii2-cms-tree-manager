@@ -45,42 +45,22 @@ class BaseTreeNodeForm extends Model implements TreeNodeFormInterface
         ];
     }
 
-    /**
-     * @inheritdoc
-     */
-    public function getNodeId(): ?int
-    {
-        return $this->nodeId;
-    }
+    /** @inheritdoc */
+    public function getNodeId(): ?int { return $this->nodeId; }
+    /** @inheritdoc */
+    public function getParentId(): ?int { return $this->parentId; }
+    /** @inheritdoc */
+    public function getStatus(): int { return $this->status; }
+    /** @inheritdoc */
+    public function getModel(): Model { return $this; }
 
     /**
+     * @param array $fields
+     * @param array $expand
+     * @param true $recursive
      * @inheritdoc
      */
-    public function getParentId(): ?int
-    {
-        return $this->parentId;
-    }
-
-    /**
-     * @inheritdoc
-     */
-    public function getStatus(): int
-    {
-        return $this->status;
-    }
-
-    /**
-     * @inheritdoc
-     */
-    public function getModel(): Model
-    {
-        return $this;
-    }
-
-    /**
-     * @inheritdoc
-     */
-    public function toArray(): array
+    public function toArray(array $fields = [], array $expand = [], $recursive = true): array
     {
         return [
             'nodeId' => $this->nodeId,

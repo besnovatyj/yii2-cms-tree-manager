@@ -101,6 +101,15 @@ class TreeWidget extends Widget
     public string $storageType = 'localStorage';
 
     /**
+     * @var array|null Конфигурация форм
+     * [
+     *     'createFormClass' => MenuItemForm::class,
+     *     'updateFormClass' => MenuItemForm::class,
+     * ]
+     */
+    public ?array $forms = null;
+
+    /**
      * @var array|null Конфигурация серверных форм
      * Format:
      * [
@@ -206,6 +215,7 @@ class TreeWidget extends Widget
                 'initialData' => $nodes,
                 'endpoints' => $this->endpoints,
             ],
+
             'permissions' => $this->permissions,
             'display' => [
                 'titleField' => $this->titleField,
@@ -219,6 +229,10 @@ class TreeWidget extends Widget
                 'type' => $this->storageType,
                 'key' => $this->storageKey . '-' . $this->getId(),
             ];
+        }
+
+        if ($this->forms !== null) {
+            $config['forms'] = $this->forms;
         }
 
         // Server Forms

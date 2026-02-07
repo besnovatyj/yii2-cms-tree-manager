@@ -6,6 +6,9 @@ namespace common\treeModule\services;
 
 use common\treeModule\entities\Node;
 use common\treeModule\forms\TreeNodeFormInterface;
+use DomainException;
+use InvalidArgumentException;
+use RuntimeException;
 
 /**
  * Интерфейс сервиса управления деревом
@@ -20,8 +23,8 @@ interface TreeServiceInterface
      *
      * @param TreeNodeFormInterface $form Валидированная форма
      * @return Node Созданный узел
-     * @throws \DomainException Если валидация формы не прошла
-     * @throws \RuntimeException Если не удалось сохранить узел
+     * @throws DomainException Если валидация формы не прошла
+     * @throws RuntimeException Если не удалось сохранить узел
      */
     public function createNode(TreeNodeFormInterface $form): Node;
 
@@ -30,9 +33,9 @@ interface TreeServiceInterface
      *
      * @param TreeNodeFormInterface $form Валидированная форма с ID узла
      * @return Node Обновленный узел
-     * @throws \DomainException Если валидация формы не прошла
-     * @throws \InvalidArgumentException Если не указан ID узла
-     * @throws \RuntimeException Если не удалось сохранить узел
+     * @throws DomainException Если валидация формы не прошла
+     * @throws InvalidArgumentException Если не указан ID узла
+     * @throws RuntimeException Если не удалось сохранить узел
      */
     public function updateNode(TreeNodeFormInterface $form): Node;
 
@@ -42,7 +45,7 @@ interface TreeServiceInterface
      * @param int $nodeId ID удаляемого узла
      * @param string $mode Режим удаления: 'subtree' (с потомками) или 'reparent' (потомков к родителю)
      * @return void
-     * @throws \DomainException Если узел не найден
+     * @throws DomainException Если узел не найден
      */
     public function deleteNode(int $nodeId, string $mode = 'subtree'): void;
 
@@ -54,8 +57,8 @@ interface TreeServiceInterface
      * @param string $position Позиция: 'inside', 'before', 'after'
      * @param int|null $referenceId ID узла-ориентира (для before/after)
      * @return Node Перемещенный узел
-     * @throws \DomainException Если узел не найден
-     * @throws \InvalidArgumentException Если referenceId не указан для before/after
+     * @throws DomainException Если узел не найден
+     * @throws InvalidArgumentException Если referenceId не указан для before/after
      */
     public function moveNode(
         int $nodeId,
@@ -69,8 +72,8 @@ interface TreeServiceInterface
      *
      * @param int $nodeId ID узла
      * @return Node Узел с обновленным статусом
-     * @throws \DomainException Если узел не найден
-     * @throws \RuntimeException Если не удалось сохранить узел
+     * @throws DomainException Если узел не найден
+     * @throws RuntimeException Если не удалось сохранить узел
      */
     public function toggleStatus(int $nodeId): Node;
 
@@ -79,7 +82,7 @@ interface TreeServiceInterface
      *
      * @param int $nodeId ID узла
      * @return Node Найденный узел
-     * @throws \DomainException Если узел не найден
+     * @throws DomainException Если узел не найден
      */
     public function getNode(int $nodeId): Node;
 }

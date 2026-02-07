@@ -9,6 +9,9 @@ use yii\base\BaseObject;
 
 /**
  * TreeModuleConfig - конфигурация для упрощённой интеграции
+ * *Назначение:** Централизованная конфигурация для нескольких модулей
+ *
+ * TODO - Не доделано
  *
  * Позволяет сконфигурировать всё в одном месте:
  *
@@ -21,11 +24,25 @@ use yii\base\BaseObject;
  *             'modules' => [
  *                 'menu' => [
  *                     'modelClass' => Menu::class,
+ *                     'serviceClass' => MenuService::class,
+ *                     'forms' => [
+ *                         'createFormClass' => MenuItemForm::class,
+ *                         'updateFormClass' => MenuItemForm::class,
+ *                      ],
  *                     'titleField' => 'name',
  *                     'transformer' => fn($m) => ['title' => $m->name, 'url' => $m->url],
+ *                     'selectFields' => ['field1', 'field2'],
  *                     'endpoints' => [
  *                         'baseUrl' => '/menu/tree',
  *                     ],
+ *                     'permissions' => [
+ *                          'canCreate' => true,
+ *                          'canUpdate' => true,
+ *                          'canDelete' => true,
+ *                          'canMove' => true,
+ *                      ],
+ *                      'enablePersistence' => true,
+ *                      'storageKey' => 'menu-tree',
  *                 ],
  *             ],
  *         ],
@@ -35,7 +52,7 @@ use yii\base\BaseObject;
  *
  * Использование в контроллере:
  * ```php
- * $config = Yii::$app->treeConfig->getConfig('menu');
+ * $config = Yii::$app->treeConfig->getWidgetConfig('menu');
  * ```
  */
 class TreeModuleConfig extends BaseObject
@@ -43,9 +60,15 @@ class TreeModuleConfig extends BaseObject
     /**
      * @var array Конфигурации для разных модулей
      * Format:
+     * ```php
      * [
      *     'moduleName' => [
      *         'modelClass' => Menu::class,
+     *         'serviceClass' => MenuService::class,
+     *         'forms' => [
+     *             'createFormClass' => MenuItemForm::class,
+     *             'updateFormClass' => MenuItemForm::class,
+     *         ],
      *         'titleField' => 'name',
      *         'transformer' => callable,
      *         'selectFields' => ['field1', 'field2'],
@@ -66,6 +89,7 @@ class TreeModuleConfig extends BaseObject
      *         'storageKey' => 'menu-tree',
      *     ],
      * ]
+     * ```
      */
     public array $modules = [];
 
@@ -79,7 +103,7 @@ class TreeModuleConfig extends BaseObject
     public function getConfig(string $moduleName): array
     {
         if (!isset($this->modules[$moduleName])) {
-            throw new InvalidArgumentException("Tree module config for '{$moduleName}' not found");
+            throw new InvalidArgumentException("Tree module config for '$moduleName' not found");
         }
 
         $config = $this->modules[$moduleName];

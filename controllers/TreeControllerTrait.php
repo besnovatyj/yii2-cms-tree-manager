@@ -92,7 +92,8 @@ trait TreeControllerTrait
     abstract protected function getTreeService(): TreeServiceInterface;
 
     /**
-     * Создать форму создания узла
+     * Создать форму создания узла.
+     * Дефолтная реализация, можно переопределить в контроллере.
      *
      * @param int|null $parentId ID родителя
      * @return TreeNodeFormInterface
@@ -113,7 +114,8 @@ trait TreeControllerTrait
     }
 
     /**
-     * Создать форму редактирования узла
+     * Создать форму редактирования узла.
+     * Дефолтная реализация, можно переопределить в контроллере.
      *
      * @param Node $node Редактируемый узел
      * @return TreeNodeFormInterface
@@ -393,8 +395,7 @@ trait TreeControllerTrait
      *
      * @param int $id
      * @return array
-     * @throws NotFoundHttpException
-     * @throws Exception|Throwable
+     * @throws Throwable
      */
     public function actionDelete(int $id): array
     {
@@ -494,7 +495,6 @@ trait TreeControllerTrait
      *
      * @param int $id
      * @return array
-     * @throws NotFoundHttpException|Exception
      */
     public function actionToggleStatus(int $id): array
     {

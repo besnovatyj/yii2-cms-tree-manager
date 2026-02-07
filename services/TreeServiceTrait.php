@@ -6,7 +6,10 @@ namespace common\treeModule\services;
 
 use common\treeModule\entities\Node;
 use common\treeModule\forms\TreeNodeFormInterface;
+use DomainException;
+use paulzi\nestedsets\NestedSetsBehavior;
 use Yii;
+use yii\db\ActiveRecord;
 
 /**
  * Trait для сервисов управления деревом
@@ -64,17 +67,17 @@ trait TreeServiceTrait
      *
      * @param int $nodeId ID узла
      * @return Node Найденный узел
-     * @throws \DomainException Если узел не найден
+     * @throws DomainException Если узел не найден
      */
     abstract public function getNode(int $nodeId): Node;
 
     /**
-     * @inheritdoc
+     * Создать узел из формы
      */
     public function createNode(TreeNodeFormInterface $form): Node
     {
         if (!$form->validate()) {
-            throw new \DomainException('Form validation failed: ' . json_encode($form->getErrors()));
+            throw new DomainException('Form validation failed: ' . json_encode($form->getErrors()));
         }
 
         $transaction = Yii::$app->db->beginTransaction();
@@ -93,7 +96,7 @@ trait TreeServiceTrait
                 /** @var Node $parent */
                 $parent = $modelClass::findOne($parentId);
                 if (!$parent) {
-                    throw new \DomainException("Parent node not found: {$parentId}");
+                    throw new DomainException("Parent node not found: {$parentId}");
                 }
                 $node->appendTo($parent);
             }
@@ -112,12 +115,12 @@ trait TreeServiceTrait
     }
 
     /**
-     * @inheritdoc
+     * Обновить узел из формы
      */
     public function updateNode(TreeNodeFormInterface $form): Node
     {
         if (!$form->validate()) {
-            throw new \DomainException('Form validation failed: ' . json_encode($form->getErrors()));
+            throw new DomainException('Form validation failed: ' . json_encode($form->getErrors()));
         }
 
         $nodeId = $form->getNodeId();
@@ -146,7 +149,7 @@ trait TreeServiceTrait
     }
 
     /**
-     * @inheritdoc
+     * Удалить узел
      */
     public function deleteNode(int $nodeId, string $mode = 'subtree'): void
     {
@@ -182,7 +185,7 @@ trait TreeServiceTrait
     }
 
     /**
-     * @inheritdoc
+     * Переместить узел
      */
     public function moveNode(
         int $nodeId,
@@ -204,7 +207,7 @@ trait TreeServiceTrait
                     /** @var Node $parent */
                     $parent = $modelClass::findOne($targetParentId);
                     if (!$parent) {
-                        throw new \DomainException("Target parent not found: {$targetParentId}");
+                        throw new DomainException("Target parent not found: {$targetParentId}");
                     }
                     $node->appendTo($parent);
                 }
@@ -217,7 +220,7 @@ trait TreeServiceTrait
                 /** @var Node $reference */
                 $reference = $modelClass::findOne($referenceId);
                 if (!$reference) {
-                    throw new \DomainException("Reference node not found: {$referenceId}");
+                    throw new DomainException("Reference node not found: {$referenceId}");
                 }
 
                 if ($position === 'before') {
@@ -240,7 +243,7 @@ trait TreeServiceTrait
     }
 
     /**
-     * @inheritdoc
+     * Переключить статус узла
      */
     public function toggleStatus(int $nodeId): Node
     {
@@ -260,5 +263,75 @@ trait TreeServiceTrait
             $transaction->rollBack();
             throw $e;
         }
+    }
+
+
+    /**
+     * Получить путь от корня до узла (breadcrumbs)
+     *
+     * @param int|string $nodeId
+     * @return array
+     */
+    protected function getPath($nodeId): array
+    {
+        $node = $this->getNode($nodeId);
+
+        return $node->parents()->all();
+    }
+
+    /**
+     * Проверить, является ли узел потомком другого узла
+     *
+     * @param int|string $nodeId ID проверяемого узла
+     * @param int|string $ancestorId ID предполагаемого предка
+     * @return bool
+     */
+    protected function isDescendantOf($nodeId, $ancestorId): bool
+    {
+        $node = $this->getNode($nodeId);
+        $ancestor = $this->getNode($ancestorId);
+
+        // Проверяем lft/rgt
+        return $node->lft > $ancestor->lft
+            && $node->rgt < $ancestor->rgt
+            && $node->tree === $ancestor->tree;
+    }
+
+    /**
+     * Сохранить узел в дерево
+     *
+     * @param ActiveRecord $node
+     * @param null $parentId ID родителя (null = root)
+     * @return ActiveRecord
+     */
+    protected function saveAsTreeNode(ActiveRecord $node, $parentId = null): ActiveRecord
+    {
+        if ($parentId !== null) {
+            $parent = $this->getNode($parentId);
+            return $node->appendTo($parent);
+        }
+
+        return $node->makeRoot();
+    }
+
+    /**
+     * Получить все корневые узлы
+     *
+     * @return array
+     */
+    protected function getRoots(): array
+    {
+        $modelClass = $this->getModelClass();
+
+        return $modelClass::find()
+            ->andWhere(['depth' => 0])
+            ->orderBy(['tree' => SORT_ASC, 'lft' => SORT_ASC])
+            ->all();
+    }
+
+    public function canMoveHere(int $nodeId, int $targetId): bool
+    {
+        // Нельзя переместить в самого себя или своего потомка
+        return !$this->isDescendantOf($targetId, $nodeId) && $nodeId !== $targetId;
     }
 }

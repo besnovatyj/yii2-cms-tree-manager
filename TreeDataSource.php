@@ -9,8 +9,23 @@ use common\treeModule\entities\Node;
 /**
  * TreeDataSource - адаптер данных для TreeWidget
  *
- * Преобразует Yii2 ActiveRecord с NestedSetsBehavior в формат,
- * понятный TypeScript виджету.
+ * Преобразует Yii2 ActiveRecord с NestedSetsBehavior в формат, понятный TypeScript виджету.
+ *
+ * *Возможности:**
+ * - Преобразование AR моделей в TreeNodeDto
+ * - Lazy loading children
+ * - Кастомный node transformer
+ * - Оптимизированные SELECT запросы
+ * - Построение иерархии из плоского массива
+ *
+ * *Использование:**
+ * ```php
+ * $dataSource = new TreeDataSource(
+ *      Menu::class,
+ *      fn($model) => ['title' => $model->name],
+ *      ['name', 'url'] // SELECT поля
+ * );
+ * ```
  *
  * @template T of Node
  */
