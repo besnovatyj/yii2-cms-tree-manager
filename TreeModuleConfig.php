@@ -72,6 +72,7 @@ class TreeModuleConfig extends BaseObject
      *         'titleField' => 'name',
      *         'transformer' => callable,
      *         'selectFields' => ['field1', 'field2'],
+     *         'rootSortAttribute' => 'sort_order', // сортировка корней
      *         'endpoints' => [
      *             'baseUrl' => '/menu/tree',
      *             // OR explicitly:
@@ -140,7 +141,8 @@ class TreeModuleConfig extends BaseObject
         return new TreeDataSource(
             $config['modelClass'],
             $config['transformer'] ?? null,
-            $config['selectFields'] ?? []
+            $config['selectFields'] ?? [],
+            $config['rootSortAttribute'] ?? null
         );
     }
 

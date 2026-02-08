@@ -140,10 +140,15 @@ trait TreeControllerTrait
         if (property_exists($form, 'nodeId')) {
             $form->nodeId = $node->id;
         }
+
+        // Получаем родителя через репозиторий
+        $parent = $this->getTreeService()->getRepository()->findParent($node);
+        $parentId = $parent ? $parent->id : null;
+
         if (property_exists($form, 'parentId')) {
-            $form->parentId = $node->parent ? $node->parent->id : null;
+            $form->parentId = $parentId;
         } elseif (property_exists($form, 'rootId')) {
-            $form->rootId = $node->parent ? $node->parent->id : null;
+            $form->rootId = $parentId;
         }
         if (property_exists($form, 'status')) {
             $form->status = $node->status;
@@ -258,9 +263,10 @@ trait TreeControllerTrait
      * Отрендерить форму редактирования узла
      *
      * @param Node $node
+     * @param int|string $parentId
      * @return string HTML формы
      */
-    protected function renderEditForm(Node $node): string
+    protected function renderEditForm(Node $node, $parentId): string
     {
         throw new \BadMethodCallException('Method renderEditForm() must be implemented when using serverForms');
     }
@@ -403,11 +409,43 @@ trait TreeControllerTrait
 
         try {
             $service = $this->getTreeService();
+            $repo = $service->getRepository();
             $node = $service->getNode($id);
 
-            // Собираем ID удаляемых узлов (включая потомков)
-            $removedIds = array_map(function($n) { return $n->id; }, $node->getDescendants()->all());
-            $removedIds[] = $node->id;
+            // Читаем режим удаления из POST
+            $mode = Yii::$app->request->post('mode', 'subtree');
+
+            if ($mode === 'reparent') {
+                // Для reparent: собираем ID удаляемого узла и готовим обновлённые данные потомков
+                $removedIds = [$node->id];
+
+                // Удаляем через сервис (режим reparent)
+                $service->deleteNode($id, 'reparent');
+
+                // Загружаем обновлённые узлы из дерева
+                $modelClass = $this->getTreeModelClass();
+                $updatedNodes = $modelClass::find()
+                    ->andWhere(['tree' => $node->tree])
+                    ->orderBy(['lft' => SORT_ASC])
+                    ->all();
+
+                return [
+                    'success' => true,
+                    'patch' => [
+                        'removedNodeIds' => $removedIds,
+                        'updatedNodes' => array_map(
+                            [$this->getTreeDataSource(), 'modelToDto'],
+                            $updatedNodes
+                        ),
+                    ],
+                ];
+            }
+
+            // Режим subtree: собираем ID удаляемых узлов (включая потомков)
+            $descendants = $repo->findDescendants($node, null, true);
+            $removedIds = array_map(function ($n) {
+                return $n->id;
+            }, $descendants);
 
             // Удаляем через сервис (режим 'subtree' - с потомками)
             $service->deleteNode($id, 'subtree');
@@ -450,6 +488,7 @@ trait TreeControllerTrait
 
         try {
             $service = $this->getTreeService();
+            $repo = $service->getRepository();
             $node = $service->getNode($nodeId);
 
             // Сохраняем старое дерево до перемещения
@@ -460,6 +499,16 @@ trait TreeControllerTrait
             $position = $data['position'] ?? 'inside';
             $referenceId = !empty($data['referenceId']) ? (int)$data['referenceId'] : null;
 
+            // Определяем, будет ли это сортировка корней
+            $isRootSort = false;
+            if (($position === 'before' || $position === 'after') && $referenceId !== null) {
+                $reference = $repo->findOne($referenceId);
+                $isRootSort = $reference
+                    && $repo->isRoot($node)
+                    && $repo->isRoot($reference)
+                    && $repo->getColumns()->hasSortableRoots();
+            }
+
             Yii::debug([
                 'action' => 'move',
                 'nodeId' => $nodeId,
@@ -467,14 +516,19 @@ trait TreeControllerTrait
                 'position' => $position,
                 'referenceId' => $referenceId,
                 'oldTreeId' => $oldTreeId,
+                'isRootSort' => $isRootSort,
                 'raw_data' => $data
             ], 'tree-widget');
 
             // Перемещаем через сервис
             $node = $service->moveNode($nodeId, $targetParentId, $position, $referenceId);
 
-            // Генерируем патч со всеми затронутыми узлами
-            $patch = $this->generatePatchAfterMove($node, $oldTreeId);
+            // Генерируем патч
+            if ($isRootSort) {
+                $patch = $this->generatePatchAfterRootSort();
+            } else {
+                $patch = $this->generatePatchAfterMove($node, $oldTreeId);
+            }
 
             return [
                 'success' => true,
@@ -625,6 +679,31 @@ trait TreeControllerTrait
     }
 
     /**
+     * Сгенерировать патч после сортировки корней
+     *
+     * Загружает все корни с обновлёнными sort_order и возвращает их как updatedNodes.
+     *
+     * @return array
+     */
+    protected function generatePatchAfterRootSort(): array
+    {
+        $modelClass = $this->getTreeModelClass();
+
+        /** @var $modelClass Node */
+        $roots = $modelClass::find()
+            ->andWhere(['depth' => 0])
+            ->orderBy(['sort_order' => SORT_ASC])
+            ->all();
+
+        return [
+            'updatedNodes' => array_map(
+                [$this->getTreeDataSource(), 'modelToDto'],
+                $roots
+            ),
+        ];
+    }
+
+    /**
      * Action: получить HTML форму для создания/редактирования
      *
      * @return array
@@ -654,7 +733,7 @@ trait TreeControllerTrait
                 throw new NotFoundHttpException('Node not found');
             }
 
-            $html = $this->renderEditForm($node);
+            $html = $this->renderEditForm($node, $parentId);
             $title = 'Edit Node';
         } else {
             throw new BadRequestHttpException('Invalid mode');

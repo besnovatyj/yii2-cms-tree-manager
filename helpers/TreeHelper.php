@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace common\treeModule\helpers;
 
-use paulzi\nestedsets\NestedSetsBehavior;
 use yii\db\ActiveRecord;
 
 /**
@@ -81,7 +80,7 @@ class TreeHelper
     /**
      * Получить список ID всех потомков узла
      *
-     * @param ActiveRecord|NestedSetsBehavior $node
+     * @param ActiveRecord $node
      * @return array
      */
     public static function getDescendantIds(ActiveRecord $node): array
@@ -89,9 +88,9 @@ class TreeHelper
         $modelClass = get_class($node);
 
         return $modelClass::find()
-            ->andWhere(['>', 'lft', $node->lft])
-            ->andWhere(['<', 'rgt', $node->rgt])
-            ->andWhere(['tree' => $node->tree])
+            ->andWhere(['>', 'lft', $node->getAttribute('lft')])
+            ->andWhere(['<', 'rgt', $node->getAttribute('rgt')])
+            ->andWhere(['tree' => $node->getAttribute('tree')])
             ->select(['id'])
             ->column();
     }
@@ -125,14 +124,16 @@ class TreeHelper
             if ($excludeNode) {
                 $nodes = array_filter($nodes, function ($node) use ($excludeNode) {
                     // Исключаем сам узел и всех его потомков
-                    return !($node->lft >= $excludeNode->lft && $node->rgt <= $excludeNode->rgt && $node->tree === $excludeNode->tree);
+                    return !($node->getAttribute('lft') >= $excludeNode->getAttribute('lft')
+                        && $node->getAttribute('rgt') <= $excludeNode->getAttribute('rgt')
+                        && $node->getAttribute('tree') === $excludeNode->getAttribute('tree'));
                 });
             }
         }
 
         $dropdown = [];
         foreach ($nodes as $node) {
-            $indent = str_repeat('—', $node->depth);
+            $indent = str_repeat('—', (int)$node->getAttribute('depth'));
             $dropdown[$node->id] = $indent . ' ' . $node->{$labelAttribute};
         }
 
@@ -162,34 +163,34 @@ class TreeHelper
         }
 
         // Проверка 1: Нет дублирующихся lft
-        $lftValues = array_map(fn($n) => $n->lft, $nodes);
+        $lftValues = array_map(fn($n) => $n->getAttribute('lft'), $nodes);
         if (count($lftValues) !== count(array_unique($lftValues))) {
             $errors[] = 'Duplicate lft values found';
         }
 
         // Проверка 2: Нет дублирующихся rgt
-        $rgtValues = array_map(fn($n) => $n->rgt, $nodes);
+        $rgtValues = array_map(fn($n) => $n->getAttribute('rgt'), $nodes);
         if (count($rgtValues) !== count(array_unique($rgtValues))) {
             $errors[] = 'Duplicate rgt values found';
         }
 
         // Проверка 3: lft < rgt для каждого узла
         foreach ($nodes as $node) {
-            if ($node->lft >= $node->rgt) {
-                $errors[] = "Node {$node->id}: lft >= rgt ({$node->lft} >= {$node->rgt})";
+            if ($node->getAttribute('lft') >= $node->getAttribute('rgt')) {
+                $errors[] = "Node {$node->id}: lft >= rgt ({$node->getAttribute('lft')} >= {$node->getAttribute('rgt')})";
             }
         }
 
         // Проверка 4: Корректность вложенности (rgt - lft = 2 * count(descendants) + 1)
         foreach ($nodes as $node) {
             $descendants = $modelClass::find()
-                ->andWhere(['>', 'lft', $node->lft])
-                ->andWhere(['<', 'rgt', $node->rgt])
-                ->andWhere(['tree' => $node->tree])
+                ->andWhere(['>', 'lft', $node->getAttribute('lft')])
+                ->andWhere(['<', 'rgt', $node->getAttribute('rgt')])
+                ->andWhere(['tree' => $node->getAttribute('tree')])
                 ->count();
 
             $expectedSpan = 2 * $descendants + 1;
-            $actualSpan = $node->rgt - $node->lft + 1;
+            $actualSpan = $node->getAttribute('rgt') - $node->getAttribute('lft') + 1;
 
             if ($expectedSpan !== $actualSpan) {
                 $errors[] = "Node {$node->id}: invalid span (expected {$expectedSpan}, got {$actualSpan})";
@@ -205,9 +206,9 @@ class TreeHelper
     /**
      * Получить breadcrumbs для узла
      *
-     * @param ActiveRecord|NestedSetsBehavior $node
+     * @param ActiveRecord $node
      * @param string $labelAttribute Атрибут для label
-     * @param string $urlCallback Callback для генерации URL: function($node): string
+     * @param callable|null $urlCallback Callback для генерации URL: function($node): string
      * @return array [['label' => '...', 'url' => '...'], ...]
      */
     public static function getBreadcrumbs(
@@ -215,8 +216,17 @@ class TreeHelper
         string $labelAttribute = 'name',
         ?callable $urlCallback = null
     ): array {
-        $path = $node->parents()->all();
-        $path[] = $node;
+        $modelClass = get_class($node);
+
+        // Получаем предков через прямой запрос
+        $parents = $modelClass::find()
+            ->andWhere(['<', 'lft', $node->getAttribute('lft')])
+            ->andWhere(['>', 'rgt', $node->getAttribute('rgt')])
+            ->andWhere(['tree' => $node->getAttribute('tree')])
+            ->orderBy(['lft' => SORT_ASC])
+            ->all();
+
+        $path = array_merge($parents, [$node]);
 
         $breadcrumbs = [];
         foreach ($path as $item) {
@@ -271,8 +281,8 @@ class TreeHelper
     /**
      * Проверить, можно ли переместить узел в target
      *
-     * @param ActiveRecord|NestedSetsBehavior $node Перемещаемый узел
-     * @param ActiveRecord|NestedSetsBehavior|null $target Целевой узел (null = root)
+     * @param ActiveRecord $node Перемещаемый узел
+     * @param ActiveRecord|null $target Целевой узел (null = root)
      * @return bool
      */
     public static function canMoveTo(ActiveRecord $node, ?ActiveRecord $target): bool
@@ -283,7 +293,11 @@ class TreeHelper
         }
 
         // Нельзя переместить в своего потомка
-        if ($target && $target->lft > $node->lft && $target->rgt < $node->rgt && $target->tree === $node->tree) {
+        if ($target
+            && $target->getAttribute('lft') > $node->getAttribute('lft')
+            && $target->getAttribute('rgt') < $node->getAttribute('rgt')
+            && $target->getAttribute('tree') === $node->getAttribute('tree')
+        ) {
             return false;
         }
 

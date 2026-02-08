@@ -2,7 +2,6 @@
 
 namespace common\treeModule\entities;
 
-use paulzi\nestedsets\NestedSetsBehavior;
 use yii\db\ActiveRecord;
 
 /**
@@ -13,21 +12,10 @@ use yii\db\ActiveRecord;
  * @property int $depth - Глубина
  * @property int $status - Статус активности пункта
  * @property string $slug - Уникальный идентификатор. У корней уникален. У листьев - $root->slug + '#' + $this->slug
- *
- * @mixin NestedSetsBehavior
+ * @property int $sort_order - Порядок сортировки корневых узлов
  */
 class Node extends ActiveRecord
 {
-    public function behaviors(): array
-    {
-        return [
-            [
-                'class' => NestedSetsBehavior::class,
-                'treeAttribute' => 'tree',
-            ],
-        ];
-    }
-
     public function transactions(): array
     {
         return [

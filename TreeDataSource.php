@@ -9,21 +9,22 @@ use common\treeModule\entities\Node;
 /**
  * TreeDataSource - адаптер данных для TreeWidget
  *
- * Преобразует Yii2 ActiveRecord с NestedSetsBehavior в формат, понятный TypeScript виджету.
+ * Преобразует Yii2 ActiveRecord в формат, понятный TypeScript виджету.
  *
  * *Возможности:**
  * - Преобразование AR моделей в TreeNodeDto
  * - Lazy loading children
  * - Кастомный node transformer
- * - Оптимизированные SELECT запросы
  * - Построение иерархии из плоского массива
+ * - Сортировка корневых узлов по rootSortAttribute
  *
  * *Использование:**
  * ```php
  * $dataSource = new TreeDataSource(
  *      Menu::class,
  *      fn($model) => ['title' => $model->name],
- *      ['name', 'url'] // SELECT поля
+ *      ['name', 'url'], // SELECT поля
+ *      'sort_order'      // сортировка корней
  * );
  * ```
  *
@@ -32,7 +33,7 @@ use common\treeModule\entities\Node;
 class TreeDataSource
 {
     /**
-     * @var class-string<T> AR класс модели с NestedSetsBehavior
+     * @var class-string<T> AR класс модели
      */
     private string $modelClass;
 
@@ -48,18 +49,31 @@ class TreeDataSource
     private array $selectFields = [];
 
     /**
-     * @param class-string<T> $modelClass AR класс с NestedSetsBehavior
+     * @var string|null Атрибут сортировки корневых узлов
+     */
+    private ?string $rootSortAttribute;
+
+    /**
+     * @var array<int, int|null> Кеш parentId, заполняется при массовой загрузке (fetchTree)
+     */
+    private array $parentIdCache = [];
+
+    /**
+     * @param class-string<T> $modelClass AR класс
      * @param callable|null $nodeTransformer Callback для преобразования модели в DTO
      * @param array $selectFields Дополнительные поля для SELECT
+     * @param string|null $rootSortAttribute Атрибут сортировки корней (например, 'sort_order')
      */
     public function __construct(
         string $modelClass,
         ?callable $nodeTransformer = null,
-        array $selectFields = []
+        array $selectFields = [],
+        ?string $rootSortAttribute = null
     ) {
         $this->modelClass = $modelClass;
         $this->nodeTransformer = $nodeTransformer;
         $this->selectFields = $selectFields;
+        $this->rootSortAttribute = $rootSortAttribute;
     }
 
     /**
@@ -73,21 +87,52 @@ class TreeDataSource
         /** @var Node $modelClass */
         $modelClass = $this->modelClass;
 
-        $query = $modelClass::find();
+        // Сбрасываем кеш перед загрузкой
+        $this->parentIdCache = [];
 
-        // ВАЖНО: не используем select() с NestedSetsBehavior,
-        // так как это может нарушить работу behavior и lazy loading атрибутов
-        // Загружаем все поля, трансформер выберет нужные
-
-        // Фильтруем по дереву если указан
         if ($treeId !== null) {
-            $query->andWhere(['tree' => $treeId]);
+            // Конкретное дерево — просто ORDER BY lft ASC
+            $models = $modelClass::find()
+                ->andWhere(['tree' => $treeId])
+                ->orderBy(['lft' => SORT_ASC])
+                ->all();
+
+            $this->buildParentMap($models);
+
+            return array_map([$this, 'modelToDto'], $models);
         }
 
-        // Сортируем по lft
-        $query->orderBy(['lft' => SORT_ASC]);
+        // Все деревья
+        if ($this->rootSortAttribute !== null) {
+            // Загружаем корни, отсортированные по rootSortAttribute
+            $roots = $modelClass::find()
+                ->andWhere(['depth' => 0])
+                ->orderBy([$this->rootSortAttribute => SORT_ASC])
+                ->all();
 
-        $models = $query->all();
+            // Для каждого корня загружаем потомков и конкатенируем
+            $models = [];
+            foreach ($roots as $root) {
+                $models[] = $root;
+
+                $children = $modelClass::find()
+                    ->andWhere(['tree' => $root->tree])
+                    ->andWhere(['>', 'lft', 1])
+                    ->orderBy(['lft' => SORT_ASC])
+                    ->all();
+
+                foreach ($children as $child) {
+                    $models[] = $child;
+                }
+            }
+        } else {
+            // Без сортировки корней — простой ORDER BY lft
+            $models = $modelClass::find()
+                ->orderBy(['lft' => SORT_ASC])
+                ->all();
+        }
+
+        $this->buildParentMap($models);
 
         return array_map([$this, 'modelToDto'], $models);
     }
@@ -124,6 +169,11 @@ class TreeDataSource
             ])
             ->orderBy(['lft' => SORT_ASC])
             ->all();
+
+        // Кешируем parentId для загруженных дочерних
+        foreach ($children as $child) {
+            $this->parentIdCache[$child->id] = $parentId;
+        }
 
         return array_map([$this, 'modelToDto'], $children);
     }
@@ -167,6 +217,14 @@ class TreeDataSource
             'hasChildren' => ($model->rgt - $model->lft) > 1,
         ];
 
+        // Добавляем sort_order для корневых узлов
+        if ($this->rootSortAttribute !== null
+            && (int)$model->depth === 0
+            && $model->hasAttribute($this->rootSortAttribute)
+        ) {
+            $dto['order'] = (int)$model->getAttribute($this->rootSortAttribute);
+        }
+
         // Если есть кастомный трансформер, применяем его
         if ($this->nodeTransformer !== null) {
             $customData = call_user_func($this->nodeTransformer, $model);
@@ -184,6 +242,47 @@ class TreeDataSource
     }
 
     /**
+     * Построить карту parentId из отсортированного по lft массива за O(n)
+     *
+     * Использует стек для отслеживания текущей цепочки предков.
+     *
+     * @param Node[] $models Массив моделей, отсортированный по lft внутри каждого дерева
+     */
+    private function buildParentMap(array $models): void
+    {
+        // Стек: [(id, rgt), ...] — текущая цепочка предков
+        $stack = [];
+
+        foreach ($models as $model) {
+            $id = $model->id;
+            $lft = (int)$model->lft;
+            $rgt = (int)$model->rgt;
+            $depth = (int)$model->depth;
+
+            // Убираем из стека узлы, которые уже не являются предками текущего
+            while (!empty($stack)) {
+                $top = end($stack);
+                if ($top['rgt'] < $lft || $top['tree'] !== $model->tree) {
+                    array_pop($stack);
+                } else {
+                    break;
+                }
+            }
+
+            if ($depth === 0) {
+                // Корневой узел
+                $this->parentIdCache[$id] = null;
+            } elseif (!empty($stack)) {
+                // Родитель — последний элемент стека
+                $top = end($stack);
+                $this->parentIdCache[$id] = $top['id'];
+            }
+
+            $stack[] = ['id' => $id, 'rgt' => $rgt, 'tree' => $model->tree];
+        }
+    }
+
+    /**
      * Найти ID родителя (если есть)
      *
      * @param Node $model
@@ -191,14 +290,28 @@ class TreeDataSource
      */
     private function findParentId(Node $model): ?int
     {
-        if ($model->depth === 0) {
+        if ((int)$model->depth === 0) {
             return null;
         }
 
-        /** @var Node $parent */
-        $parent = $model->getParent()->one();
+        // Проверяем кеш
+        if (array_key_exists($model->id, $this->parentIdCache)) {
+            return $this->parentIdCache[$model->id];
+        }
 
-        return $parent?->id;
+        // Fallback: прямой запрос
+        $modelClass = $this->modelClass;
+        $parent = $modelClass::find()
+            ->andWhere(['<', 'lft', $model->lft])
+            ->andWhere(['>', 'rgt', $model->rgt])
+            ->andWhere(['depth' => $model->depth - 1])
+            ->andWhere(['tree' => $model->tree])
+            ->one();
+
+        $parentId = $parent ? $parent->id : null;
+        $this->parentIdCache[$model->id] = $parentId;
+
+        return $parentId;
     }
 
     /**
@@ -209,7 +322,7 @@ class TreeDataSource
      */
     private function findRootId(Node $model): int
     {
-        // В paulzi/yii2-nested-sets поле 'tree' содержит ID корня
+        // Поле 'tree' содержит ID корня
         // Для корневых узлов tree === id
         return $model->tree ?? $model->id;
     }

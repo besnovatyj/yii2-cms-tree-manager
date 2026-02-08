@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace common\treeModule\services;
 
+use common\NestedSetsCore\claude\NestedSetsRepository;
 use common\treeModule\entities\Node;
 use common\treeModule\forms\TreeNodeFormInterface;
 use DomainException;
@@ -18,6 +19,13 @@ use RuntimeException;
  */
 interface TreeServiceInterface
 {
+    /**
+     * Получить репозиторий NestedSets для чтения данных дерева
+     *
+     * @return NestedSetsRepository
+     */
+    public function getRepository(): NestedSetsRepository;
+
     /**
      * Создать узел из формы
      *
@@ -85,4 +93,41 @@ interface TreeServiceInterface
      * @throws DomainException Если узел не найден
      */
     public function getNode(int $nodeId): Node;
+
+    /**
+     * Переместить корень перед другим корнем в порядке сортировки
+     *
+     * @param int $rootId ID перемещаемого корня
+     * @param int $targetRootId ID целевого корня (root встанет перед ним)
+     * @return void
+     * @throws DomainException Если узлы не найдены или не являются корнями
+     */
+    public function moveRootBefore(int $rootId, int $targetRootId): void;
+
+    /**
+     * Переместить корень после другого корня в порядке сортировки
+     *
+     * @param int $rootId ID перемещаемого корня
+     * @param int $targetRootId ID целевого корня (root встанет после него)
+     * @return void
+     * @throws DomainException Если узлы не найдены или не являются корнями
+     */
+    public function moveRootAfter(int $rootId, int $targetRootId): void;
+
+    /**
+     * Переместить корень на конкретную позицию (1-based)
+     *
+     * @param int $rootId ID перемещаемого корня
+     * @param int $position Целевая позиция (1-based)
+     * @return void
+     * @throws DomainException Если узел не найден или не является корнем
+     */
+    public function moveRootToPosition(int $rootId, int $position): void;
+
+    /**
+     * Нормализовать sort_order всех корней (1, 2, 3, ...)
+     *
+     * @return void
+     */
+    public function reindexRoots(): void;
 }
