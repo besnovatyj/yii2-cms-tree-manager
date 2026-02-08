@@ -14,30 +14,20 @@ use yii\base\Model;
  */
 interface TreeNodeFormInterface
 {
-    /**
-     * Получить ID узла (null для создания, int для редактирования)
-     *
-     * @return int|null
-     */
-    public function getNodeId(): ?int;
+    public int|null $nodeId {
+        get;
+    }
 
-    /**
-     * Получить ID родительского узла
-     *
-     * @return int|null
-     */
-    public function getParentId(): ?int;
+    public int|null $parentId {
+        get;
+    }
 
-    /**
-     * Получить статус узла
-     *
-     * @return int
-     */
-    public function getStatus(): int;
+    public int $status {
+        get;
+    }
 
     /**
      * Получить Model для валидации
-     *
      * @return Model
      */
     public function getModel(): Model;

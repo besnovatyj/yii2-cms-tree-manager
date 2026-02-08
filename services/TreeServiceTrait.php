@@ -175,7 +175,7 @@ trait TreeServiceTrait
             $attrs = $this->extractNodeAttributes($node);
 
             // Сохраняем в дереве
-            $parentId = $form->getParentId();
+            $parentId = $form->parentId;
             if ($parentId === null || $parentId === 0) {
                 // Создаем новый root
                 $id = $nsService->createRoot($attrs);
