@@ -121,7 +121,6 @@ class TreeWidget extends Widget
      *         'edit' => true,
      *     ],
      *     'getFormUrl' => '/menu/form/get', // URL для получения формы (GET: mode, nodeId, parentId)
-     *     'submitFormUrl' => '/menu/form/submit', // URL для отправки формы (POST)
      * ]
      */
     public ?array $serverForms = null;

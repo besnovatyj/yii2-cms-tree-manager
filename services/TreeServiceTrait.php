@@ -57,23 +57,16 @@ trait TreeServiceTrait
      *
      * Вызывается внутри транзакции до добавления в дерево.
      * Должен создать новый экземпляр сущности через статический метод create().
-     *
-     * @param TreeNodeFormInterface $form Валидированная форма
-     * @return Node Новая сущность (еще не сохраненная в БД)
      */
-    abstract protected function createEntity(TreeNodeFormInterface $form): Node;
+    abstract protected function createEntity($form);
 
     /**
      * Обновить сущность из формы (бизнес-логика обновления)
      *
      * Вызывается внутри транзакции.
      * Должен вызвать метод edit() на существующей сущности.
-     *
-     * @param Node $node Существующая сущность
-     * @param TreeNodeFormInterface $form Валидированная форма
-     * @return Node Обновленная сущность
      */
-    abstract protected function updateEntity(Node $node, TreeNodeFormInterface $form): Node;
+    abstract protected function updateEntity($node, $form);
 
     /**
      * Получить узел по ID (из репозитория)
@@ -127,34 +120,6 @@ trait TreeServiceTrait
     }
 
     /**
-     * Извлечь доменные атрибуты из AR-модели, исключая инфраструктурные колонки дерева
-     *
-     * @param Node $node AR-модель
-     * @return array Атрибуты без id, lft, rgt, depth, tree, sort_order
-     */
-    protected function extractNodeAttributes(Node $node): array
-    {
-        $columns = $this->getRepository()->getColumns();
-
-        $excludeKeys = array_filter([
-            'id',
-            $columns->getLeftAttribute(),
-            $columns->getRightAttribute(),
-            $columns->getDepthAttribute(),
-            $columns->getTreeAttribute(),
-            $columns->getSortAttribute(),
-        ]);
-
-        $attributes = $node->getAttributes();
-
-        foreach ($excludeKeys as $key) {
-            unset($attributes[$key]);
-        }
-
-        return $attributes;
-    }
-
-    /**
      * Создать узел из формы
      */
     public function createNode(TreeNodeFormInterface $form): Node
@@ -171,21 +136,18 @@ trait TreeServiceTrait
             // Создаем сущность через abstract метод
             $node = $this->createEntity($form);
 
-            // Извлекаем доменные атрибуты
-            $attrs = $this->extractNodeAttributes($node);
-
-            // Сохраняем в дереве
+            // Сохраняем в дереве (AR-модель передаётся напрямую)
             $parentId = $form->parentId;
             if ($parentId === null || $parentId === 0) {
                 // Создаем новый root
-                $id = $nsService->createRoot($attrs);
+                $id = $nsService->createRoot($node);
             } else {
                 // Добавляем как child к указанному родителю
                 $parent = $nsRepo->findOne($parentId);
                 if (!$parent) {
                     throw new DomainException("Parent node not found: {$parentId}");
                 }
-                $id = $nsService->appendTo($parent, $attrs);
+                $id = $nsService->appendTo($parent, $node);
             }
 
             // Загружаем из БД готовую запись
@@ -220,7 +182,7 @@ trait TreeServiceTrait
 
         $transaction = Yii::$app->db->beginTransaction();
         try {
-            $node = $this->getNode($nodeId);
+            $node = $this->getNode((int)$nodeId);
 
             // Обновляем через abstract метод
             $node = $this->updateEntity($node, $form);
@@ -286,11 +248,12 @@ trait TreeServiceTrait
      * Переместить узел
      */
     public function moveNode(
-        int $nodeId,
-        ?int $targetParentId,
+        int    $nodeId,
+        ?int   $targetParentId,
         string $position,
-        ?int $referenceId = null
-    ): Node {
+        ?int   $referenceId = null
+    ): Node
+    {
         $transaction = Yii::$app->db->beginTransaction();
         try {
             $nsService = $this->getNestedSetsService();
@@ -391,6 +354,7 @@ trait TreeServiceTrait
 
     /**
      * Переместить корень перед другим корнем в порядке сортировки
+     * @throws Throwable
      */
     public function moveRootBefore(int $rootId, int $targetRootId): void
     {
@@ -412,6 +376,7 @@ trait TreeServiceTrait
 
     /**
      * Переместить корень после другого корня в порядке сортировки
+     * @throws Throwable
      */
     public function moveRootAfter(int $rootId, int $targetRootId): void
     {
@@ -433,6 +398,7 @@ trait TreeServiceTrait
 
     /**
      * Переместить корень на конкретную позицию (1-based)
+     * @throws Throwable
      */
     public function moveRootToPosition(int $rootId, int $position): void
     {
@@ -449,6 +415,7 @@ trait TreeServiceTrait
 
     /**
      * Нормализовать sort_order всех корней (1, 2, 3, ...)
+     * @throws Throwable
      */
     public function reindexRoots(): void
     {
@@ -458,10 +425,10 @@ trait TreeServiceTrait
     /**
      * Получить путь от корня до узла (breadcrumbs)
      *
-     * @param int|string $nodeId
+     * @param int $nodeId
      * @return array
      */
-    protected function getPath($nodeId): array
+    protected function getPath(int $nodeId): array
     {
         $node = $this->getNode($nodeId);
         $nsRepo = $this->getRepository();
@@ -472,11 +439,11 @@ trait TreeServiceTrait
     /**
      * Проверить, является ли узел потомком другого узла
      *
-     * @param int|string $nodeId ID проверяемого узла
-     * @param int|string $ancestorId ID предполагаемого предка
+     * @param int $nodeId ID проверяемого узла
+     * @param int $ancestorId ID предполагаемого предка
      * @return bool
      */
-    protected function isDescendantOf($nodeId, $ancestorId): bool
+    protected function isDescendantOf(int $nodeId, int $ancestorId): bool
     {
         $node = $this->getNode($nodeId);
         $ancestor = $this->getNode($ancestorId);
@@ -489,24 +456,20 @@ trait TreeServiceTrait
      * Сохранить узел в дерево
      *
      * @param ActiveRecord $node
-     * @param null $parentId ID родителя (null = root)
+     * @param int|null $parentId ID родителя (null = root)
      * @return int ID созданного узла
      * @throws Throwable
      */
-    protected function saveAsTreeNode(ActiveRecord $node, $parentId = null): int
+    protected function saveAsTreeNode(ActiveRecord $node,?int $parentId = null): int
     {
         $nsService = $this->getNestedSetsService();
-        $nsRepo = $nsService->getRepository();
-
-        /** @var Node $node */
-        $attrs = $this->extractNodeAttributes($node);
 
         if ($parentId !== null) {
             $parent = $this->getNode($parentId);
-            return $nsService->appendTo($parent, $attrs);
+            return $nsService->appendTo($parent, $node);
         }
 
-        return $nsService->createRoot($attrs);
+        return $nsService->createRoot($node);
     }
 
     /**

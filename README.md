@@ -84,14 +84,13 @@ class YourEntity extends ActiveRecord
 
 namespace modules\yourmodule\controllers\backend;
 
-use common\components\controller\BaseController;
 use common\treeModule\controllers\TreeControllerTrait;
 use common\treeModule\TreeDataSource;
 use modules\yourmodule\entities\YourEntity;
 use yii\db\ActiveRecord;
 use yii\helpers\Url;
 
-class TreeController extends BaseController
+class TreeController extends \yii\web\Controller
 {
     use TreeControllerTrait;
 

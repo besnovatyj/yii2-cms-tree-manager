@@ -4,12 +4,9 @@ declare(strict_types=1);
 
 namespace common\treeModule\controllers;
 
-use common\treeModule\TreeDataSource;
 use common\treeModule\entities\Node;
-use common\treeModule\forms\BaseTreeNodeForm;
-use common\treeModule\forms\TreeNodeFormInterface;
 use common\treeModule\services\TreeServiceInterface;
-use ReflectionException;
+use common\treeModule\TreeDataSource;
 use Throwable;
 use Yii;
 use yii\db\Exception;
@@ -72,6 +69,8 @@ trait TreeControllerTrait
      */
     public ?string $updateFormClass = null;
 
+    // Абстрактные методы
+
     /**
      * Получить класс модели для дерева
      *
@@ -90,163 +89,6 @@ trait TreeControllerTrait
      * @return TreeServiceInterface
      */
     abstract protected function getTreeService(): TreeServiceInterface;
-
-    /**
-     * Создать форму создания узла.
-     * Дефолтная реализация, можно переопределить в контроллере.
-     *
-     * @param int|null $parentId ID родителя
-     * @return TreeNodeFormInterface
-     */
-    protected function createFormInstance(?int $parentId = null): TreeNodeFormInterface
-    {
-        $formClass = $this->createFormClass ?? BaseTreeNodeForm::class;
-        $form = new $formClass();
-
-        // Устанавливаем parentId
-        if (property_exists($form, 'parentId')) {
-            $form->parentId = $parentId;
-        } elseif (property_exists($form, 'rootId')) {
-            $form->rootId = $parentId;
-        }
-
-        return $form;
-    }
-
-    /**
-     * Создать форму редактирования узла.
-     * Дефолтная реализация, можно переопределить в контроллере.
-     *
-     * @param Node $node Редактируемый узел
-     * @return TreeNodeFormInterface
-     * @throws ReflectionException
-     */
-    protected function updateFormInstance(Node $node): TreeNodeFormInterface
-    {
-        $formClass = $this->updateFormClass ?? BaseTreeNodeForm::class;
-
-        // Если форма поддерживает инициализацию из модели (конструктор с параметром)
-        if (method_exists($formClass, '__construct')) {
-            $reflection = new \ReflectionClass($formClass);
-            $constructor = $reflection->getConstructor();
-            if ($constructor && $constructor->getNumberOfParameters() > 0) {
-                // Вызываем конструктор с моделью
-                return new $formClass($node);
-            }
-        }
-
-        // Иначе создаем форму и заполняем атрибуты вручную
-        $form = new $formClass();
-        if (property_exists($form, 'nodeId')) {
-            $form->nodeId = $node->id;
-        }
-
-        // Получаем родителя через репозиторий
-        $parent = $this->getTreeService()->getRepository()->findParent($node);
-        $parentId = $parent ? $parent->id : null;
-
-        if (property_exists($form, 'parentId')) {
-            $form->parentId = $parentId;
-        } elseif (property_exists($form, 'rootId')) {
-            $form->rootId = $parentId;
-        }
-        if (property_exists($form, 'status')) {
-            $form->status = $node->status;
-        }
-
-        return $form;
-    }
-
-    /**
-     * Универсальная загрузка данных в форму
-     *
-     * Поддерживает два формата:
-     * 1. Yii2 формат: ['FormClassName' => ['field' => 'value']]
-     * 2. Плоский формат: ['field' => 'value']
-     *
-     * @param TreeNodeFormInterface $form
-     * @param array $data
-     * @return bool
-     */
-    protected function loadFormData(TreeNodeFormInterface $form, array $data): bool
-    {
-        // Сначала пробуем загрузить с дефолтным formName (для серверных форм)
-        if ($form->load($data)) {
-            return true;
-        }
-
-        // Если не получилось, пробуем загрузить без formName (для inline виджета)
-        if ($form->load($data, '')) {
-            return true;
-        }
-
-        return false;
-    }
-
-    /**
-     * Извлечь parentId из данных (поддерживает оба формата)
-     *
-     * @param array $data
-     * @return int|null
-     */
-    protected function extractParentId(array $data): ?int
-    {
-        // Для inline виджета - parentId в корне
-        if (isset($data['parentId']) && $data['parentId'] !== 'null' && $data['parentId'] !== '') {
-            return (int)$data['parentId'];
-        }
-
-        // Для серверной формы - может быть в rootId
-        if (isset($data['rootId']) && $data['rootId'] !== 'null' && $data['rootId'] !== '' && $data['rootId'] !== 0) {
-            return (int)$data['rootId'];
-        }
-
-        // Ищем в вложенных данных формы
-        foreach ($data as $key => $value) {
-            if (is_array($value)) {
-                if (isset($value['parentId']) && $value['parentId'] !== 'null' && $value['parentId'] !== '') {
-                    return (int)$value['parentId'];
-                }
-                if (isset($value['rootId']) && $value['rootId'] !== 'null' && $value['rootId'] !== '' && $value['rootId'] !== 0) {
-                    return (int)$value['rootId'];
-                }
-            }
-        }
-
-        return null;
-    }
-
-    /**
-     * Извлечь nodeId из данных (поддерживает оба формата)
-     *
-     * @param array $data
-     * @return int|null
-     */
-    protected function extractNodeId(array $data): ?int
-    {
-        // Для inline виджета - id или nodeId в корне
-        if (isset($data['id']) && $data['id'] !== 'null' && $data['id'] !== '' && $data['id'] !== 0) {
-            return (int)$data['id'];
-        }
-
-        if (isset($data['nodeId']) && $data['nodeId'] !== 'null' && $data['nodeId'] !== '' && $data['nodeId'] !== 0) {
-            return (int)$data['nodeId'];
-        }
-
-        // Ищем в вложенных данных формы (например, MenuItemForm[nodeId] или MenuItemForm[id])
-        foreach ($data as $key => $value) {
-            if (is_array($value)) {
-                if (isset($value['id']) && $value['id'] !== 'null' && $value['id'] !== '' && $value['id'] !== 0) {
-                    return (int)$value['id'];
-                }
-                if (isset($value['nodeId']) && $value['nodeId'] !== 'null' && $value['nodeId'] !== '' && $value['nodeId'] !== 0) {
-                    return (int)$value['nodeId'];
-                }
-            }
-        }
-
-        return null;
-    }
 
     /**
      * Отрендерить форму создания узла
@@ -271,24 +113,7 @@ trait TreeControllerTrait
         throw new \BadMethodCallException('Method renderEditForm() must be implemented when using serverForms');
     }
 
-    /**
-     * Action: загрузить дочерние узлы (lazy loading)
-     *
-     * @param int $id ID родительского узла
-     * @return array
-     */
-    public function actionLoadChildren(int $id): array
-    {
-        Yii::$app->response->format = Response::FORMAT_JSON;
-
-        $dataSource = $this->getTreeDataSource();
-        $children = $dataSource->loadChildren($id);
-
-        return [
-            'success' => true,
-            'children' => $children,
-        ];
-    }
+    // Экшены
 
     /**
      * Action: создать узел
@@ -308,11 +133,12 @@ trait TreeControllerTrait
         }
 
         // Создаем форму
-        $parentId = $this->extractParentId($data);
-        $form = $this->createFormInstance($parentId);
+        // Чтобы это работало, надо в модели `public function formName(): string { return ''; }`
+        $parentId = $data['parentId'] ?? null;
+        $form = new $this->createFormClass(null, $parentId);
 
         // Загружаем данные и валидируем
-        if (!$this->loadFormData($form, $data) || !$form->validate()) {
+        if (!$form->load($data) || !$form->validate()) {
             return [
                 'success' => false,
                 'errors' => $form->getErrors(),
@@ -365,10 +191,10 @@ trait TreeControllerTrait
             $node = $service->getNode($id);
 
             // Создаем форму с данными узла
-            $form = $this->updateFormInstance($node);
+            $form = new $this->updateFormClass($node);
 
             // Загружаем новые данные
-            if (!$this->loadFormData($form, $data) || !$form->validate()) {
+            if (!$form->load($data) || !$form->validate()) {
                 return [
                     'success' => false,
                     'errors' => $form->getErrors(),
@@ -471,8 +297,6 @@ trait TreeControllerTrait
      *
      * @return array
      * @throws BadRequestHttpException
-     * @throws NotFoundHttpException
-     * @throws Exception
      */
     public function actionMove(): array
     {
@@ -480,11 +304,14 @@ trait TreeControllerTrait
 
         $data = Yii::$app->request->post();
 
-        $nodeId = $this->extractNodeId($data);
+        // Чтобы это работало, надо в модели `public function formName(): string { return ''; }`
+        $nodeId = $data['id'] ?? $data['nodeId'] ?? null;
 
         if (!$nodeId) {
             throw new BadRequestHttpException('nodeId is required');
         }
+
+        $nodeId = (int)$nodeId;
 
         try {
             $service = $this->getTreeService();
@@ -579,7 +406,8 @@ trait TreeControllerTrait
 
     /**
      * Action: проверить целостность дерева
-     *
+     * TODO взять отсюда \common\modules\menu\repositories\MenuRepository::checkIntegrity
+     * Должно быть в сервисе, а не в репозитории
      * @return array
      */
     public function actionCheckIntegrity(): array
@@ -610,6 +438,69 @@ trait TreeControllerTrait
             'message' => 'Tree integrity is OK',
         ];
     }
+
+    /**
+     * Action: загрузить дочерние узлы (lazy loading)
+     *
+     * @param int $id ID родительского узла
+     * @return array
+     */
+    public function actionLoadChildren(int $id): array
+    {
+        Yii::$app->response->format = Response::FORMAT_JSON;
+
+        $dataSource = $this->getTreeDataSource();
+        $children = $dataSource->loadChildren($id);
+
+        return [
+            'success' => true,
+            'children' => $children,
+        ];
+    }
+
+    /**
+     * Action: получить HTML форму для создания/редактирования
+     *
+     * @return array
+     * @throws NotFoundHttpException|BadRequestHttpException
+     */
+    public function actionGetForm(): array
+    {
+        Yii::$app->response->format = Response::FORMAT_JSON;
+
+        $mode = Yii::$app->request->get('mode');
+        $nodeId = Yii::$app->request->get('nodeId');
+        $parentId = Yii::$app->request->get('parentId');
+
+        if ($mode === 'create') {
+            $html = $this->renderCreateForm($parentId !== '' ? (int)$parentId : null);
+            $title = 'Create Node';
+        } elseif ($mode === 'edit') {
+            if (!$nodeId) {
+                throw new BadRequestHttpException('nodeId is required for edit mode');
+            }
+
+            /** @var $modelClass Node */
+            $modelClass = $this->getTreeModelClass();
+            $node = $modelClass::findOne($nodeId);
+
+            if (!$node) {
+                throw new NotFoundHttpException('Node not found');
+            }
+
+            $html = $this->renderEditForm($node, $parentId !== '' ? (int)$parentId : null);
+            $title = 'Edit Node';
+        } else {
+            throw new BadRequestHttpException('Invalid mode');
+        }
+
+        return [
+            'html' => $html,
+            'title' => $title,
+        ];
+    }
+
+    // Служебные методы
 
     /**
      * Сгенерировать патч после создания узла
@@ -703,73 +594,4 @@ trait TreeControllerTrait
         ];
     }
 
-    /**
-     * Action: получить HTML форму для создания/редактирования
-     *
-     * @return array
-     * @throws NotFoundHttpException|BadRequestHttpException
-     */
-    public function actionGetForm(): array
-    {
-        Yii::$app->response->format = Response::FORMAT_JSON;
-
-        $mode = Yii::$app->request->get('mode');
-        $nodeId = Yii::$app->request->get('nodeId');
-        $parentId = Yii::$app->request->get('parentId');
-
-        if ($mode === 'create') {
-            $html = $this->renderCreateForm($parentId !== '' ? (int)$parentId : null);
-            $title = 'Create Node';
-        } elseif ($mode === 'edit') {
-            if (!$nodeId) {
-                throw new BadRequestHttpException('nodeId is required for edit mode');
-            }
-
-            /** @var $modelClass Node */
-            $modelClass = $this->getTreeModelClass();
-            $node = $modelClass::findOne($nodeId);
-
-            if (!$node) {
-                throw new NotFoundHttpException('Node not found');
-            }
-
-            $html = $this->renderEditForm($node, $parentId);
-            $title = 'Edit Node';
-        } else {
-            throw new BadRequestHttpException('Invalid mode');
-        }
-
-        return [
-            'html' => $html,
-            'title' => $title,
-        ];
-    }
-
-    /**
-     * Action: отправить форму создания/редактирования
-     *
-     * @return array
-     * @throws NotFoundHttpException
-     * @throws BadRequestHttpException
-     * @throws Exception
-     */
-    public function actionSubmitForm(): array
-    {
-        Yii::$app->response->format = Response::FORMAT_JSON;
-
-        $data = Yii::$app->request->post();
-        $mode = $data['mode'] ?? null;
-
-        if ($mode === 'create') {
-            return $this->actionCreate();
-        } elseif ($mode === 'edit') {
-            $id = $this->extractNodeId($data);
-            if (!$id) {
-                throw new BadRequestHttpException('id is required for edit mode');
-            }
-            return $this->actionUpdate($id);
-        } else {
-            throw new BadRequestHttpException('Invalid mode');
-        }
-    }
 }

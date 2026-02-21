@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace common\treeModule\forms;
 
-use yii\base\Model;
-
 /**
  * Интерфейс формы узла дерева
  *
@@ -14,23 +12,16 @@ use yii\base\Model;
  */
 interface TreeNodeFormInterface
 {
-    public int|null $nodeId {
+    public int|string|null $nodeId {
         get;
     }
 
-    public int|null $parentId {
+    public int|string|null $parentId {
         get;
     }
 
-    public int $status {
+    public int|string $status {
         get;
     }
-
-    /**
-     * Получить Model для валидации
-     * @return Model
-     */
-    public function getModel(): Model;
-
 
 }
