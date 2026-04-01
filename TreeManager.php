@@ -2,115 +2,96 @@
 
 declare(strict_types=1);
 
-namespace common\treeModule\services;
+namespace common\treeModule;
 
+use Closure;
 use common\NestedSetsCore\claude\NestedSetsColumnMap;
 use common\NestedSetsCore\claude\NestedSetsRepository;
 use common\NestedSetsCore\claude\NestedSetsService;
 use common\treeModule\entities\Node;
 use common\treeModule\forms\TreeNodeFormInterface;
+use common\treeModule\services\TreeServiceInterface;
 use DomainException;
+use InvalidArgumentException;
+use RuntimeException;
 use Throwable;
 use Yii;
 use yii\db\ActiveRecord;
 
 /**
- * Trait для сервисов управления деревом
+ * TreeManager — единый фасад для управления Nested Sets деревом
  *
- * Предоставляет готовые реализации CRUD операций для Nested Sets деревьев.
- * Требует реализации abstract методов для создания/редактирования сущностей.
+ * Конкретный класс (не трейт, не абстрактный), полностью конфигурируемый через конструктор.
+ * Заменяет TreeServiceTrait и per-module Service/Repository классы.
  *
- * Все операции с деревом выполняются через NestedSetsService/NestedSetsRepository
- * вместо behavior-методов на AR-модели.
+ * Модуль не создаёт свой сервис — он конфигурирует TreeManager в DI-контейнере:
  *
- * getNestedSetsService() собирается автоматически из getModelClass() и createColumnMap().
- * Для нестандартных колонок — переопределите createColumnMap().
- * Для полного контроля — переопределите getNestedSetsService() целиком.
- *
- * Использование:
  * ```php
- * class MenuService implements TreeServiceInterface
- * {
- *     use TreeServiceTrait;
- *
- *     protected function getModelClass(): string { return Menu::class; }
- *     protected function createEntity(TreeNodeFormInterface $form): Node { ... }
- *     protected function updateEntity(Node $node, TreeNodeFormInterface $form): Node { ... }
- *     public function getNode(int $nodeId): Node { ... }
- * }
+ * // config/container.php
+ * return [
+ *     'singletons' => [
+ *         'blog.tree.manager' => [
+ *             'class' => TreeManager::class,
+ *             '__construct()' => [
+ *                 'modelClass' => Taxonomy::class,
+ *                 'entityFactory' => function (TreeNodeFormInterface $form): Taxonomy {
+ *                     return Taxonomy::create($form->name, $form->slug, ...);
+ *                 },
+ *                 'entityUpdater' => function (Node $node, TreeNodeFormInterface $form): Node {
+ *                     $node->edit($form->name, $form->slug, ...);
+ *                     return $node;
+ *                 },
+ *             ],
+ *         ],
+ *     ],
+ * ];
  * ```
  */
-trait TreeServiceTrait
+class TreeManager implements TreeServiceInterface
 {
     /** @var NestedSetsService|null Кеш экземпляра NestedSetsService */
     private ?NestedSetsService $nestedSetsService = null;
 
     /**
-     * Получить класс AR модели
-     *
-     * @return class-string<Node>
+     * @param class-string<Node> $modelClass AR-класс сущности дерева
+     * @param Closure $entityFactory Фабрика создания сущности: fn(TreeNodeFormInterface $form): Node
+     * @param Closure $entityUpdater Обновление сущности: fn(Node $node, TreeNodeFormInterface $form): Node
+     * @param NestedSetsColumnMap|null $columnMap Маппинг колонок (null = стандартный: lft, rgt, depth, tree, sort_order)
+     * @param Closure|null $deleteGuard Проверка перед удалением: fn(Node $node): void — бросает DomainException если нельзя
      */
-    abstract protected function getModelClass(): string;
+    public function __construct(
+        private readonly string $modelClass,
+        private readonly Closure $entityFactory,
+        private readonly Closure $entityUpdater,
+        private readonly ?NestedSetsColumnMap $columnMap = null,
+        private readonly ?Closure $deleteGuard = null,
+    ) {
+    }
 
-    /**
-     * Создать сущность из формы (бизнес-логика создания)
-     *
-     * Вызывается внутри транзакции до добавления в дерево.
-     * Должен создать новый экземпляр сущности через статический метод create().
-     */
-    abstract protected function createEntity($form);
-
-    /**
-     * Обновить сущность из формы (бизнес-логика обновления)
-     *
-     * Вызывается внутри транзакции.
-     * Должен вызвать метод edit() на существующей сущности.
-     */
-    abstract protected function updateEntity($node, $form);
-
-    /**
-     * Получить узел по ID (из репозитория)
-     *
-     * @param int $nodeId ID узла
-     * @return Node Найденный узел
-     * @throws DomainException Если узел не найден
-     */
-    abstract public function getNode(int $nodeId): Node;
+    // =========================================================================
+    // Доступ к NestedSets
+    // =========================================================================
 
     /**
      * Получить сконфигурированный NestedSetsService
      *
-     * Собирается автоматически из getModelClass() и createColumnMap().
-     * Кешируется на время жизни сервиса.
-     * Переопределите для нестандартной конфигурации.
+     * Собирается автоматически из modelClass и columnMap.
+     * Кешируется на время жизни менеджера.
      *
      * @return NestedSetsService
      */
-    protected function getNestedSetsService(): NestedSetsService
+    public function getNestedSetsService(): NestedSetsService
     {
         if ($this->nestedSetsService === null) {
-            $columns = $this->createColumnMap();
-            $repo = new NestedSetsRepository($this->getModelClass(), $columns, Yii::$app->db);
+            $columns = $this->columnMap ?? new NestedSetsColumnMap('lft', 'rgt', 'depth', 'tree', 'sort_order');
+            $repo = new NestedSetsRepository($this->modelClass, $columns, Yii::$app->db);
             $this->nestedSetsService = new NestedSetsService($repo);
         }
         return $this->nestedSetsService;
     }
 
     /**
-     * Создать маппинг колонок дерева
-     *
-     * Дефолтные значения покрывают стандартную схему (lft, rgt, depth, tree, sort_order).
-     * Переопределите если таблица использует другие имена колонок.
-     *
-     * @return NestedSetsColumnMap
-     */
-    protected function createColumnMap(): NestedSetsColumnMap
-    {
-        return new NestedSetsColumnMap('lft', 'rgt', 'depth', 'tree', 'sort_order');
-    }
-
-    /**
-     * Получить репозиторий NestedSets
+     * Получить репозиторий NestedSets для чтения данных дерева
      *
      * @return NestedSetsRepository
      */
@@ -120,7 +101,42 @@ trait TreeServiceTrait
     }
 
     /**
+     * Получить класс модели
+     *
+     * @return class-string<Node>
+     */
+    public function getModelClass(): string
+    {
+        return $this->modelClass;
+    }
+
+    // =========================================================================
+    // CRUD операции
+    // =========================================================================
+
+    /**
+     * Получить узел по ID
+     *
+     * @param int $nodeId ID узла
+     * @return Node Найденный узел
+     * @throws DomainException Если узел не найден
+     */
+    public function getNode(int $nodeId): Node
+    {
+        /** @var Node|null $node */
+        $node = ($this->modelClass)::findOne($nodeId);
+        if (!$node) {
+            throw new DomainException("Узел не найден: {$nodeId}");
+        }
+        return $node;
+    }
+
+    /**
      * Создать узел из формы
+     *
+     * @param TreeNodeFormInterface $form Форма с данными
+     * @return Node Созданный узел
+     * @throws DomainException Если валидация не прошла или родитель не найден
      */
     public function createNode(TreeNodeFormInterface $form): Node
     {
@@ -133,16 +149,15 @@ trait TreeServiceTrait
             $nsService = $this->getNestedSetsService();
             $nsRepo = $nsService->getRepository();
 
-            // Создаем сущность через abstract метод
-            $node = $this->createEntity($form);
+            // Создаём сущность через фабрику
+            /** @var Node $node */
+            $node = ($this->entityFactory)($form);
 
-            // Сохраняем в дереве (AR-модель передаётся напрямую)
+            // Сохраняем в дереве
             $parentId = $form->parentId;
             if ($parentId === null || $parentId === 0) {
-                // Создаем новый root
                 $id = $nsService->createRoot($node);
             } else {
-                // Добавляем как child к указанному родителю
                 $parent = $nsRepo->findOne($parentId);
                 if (!$parent) {
                     throw new DomainException("Parent node not found: {$parentId}");
@@ -150,11 +165,10 @@ trait TreeServiceTrait
                 $id = $nsService->appendTo($parent, $node);
             }
 
-            // Загружаем из БД готовую запись
             /** @var Node $result */
             $result = $nsRepo->findOne($id);
             if (!$result) {
-                throw new \RuntimeException("Failed to load created node: {$id}");
+                throw new RuntimeException("Failed to load created node: {$id}");
             }
 
             $transaction->commit();
@@ -168,6 +182,11 @@ trait TreeServiceTrait
 
     /**
      * Обновить узел из формы
+     *
+     * @param TreeNodeFormInterface $form Форма с данными (nodeId обязателен)
+     * @return Node Обновлённый узел
+     * @throws DomainException Если валидация не прошла
+     * @throws InvalidArgumentException Если не указан ID узла
      */
     public function updateNode(TreeNodeFormInterface $form): Node
     {
@@ -177,18 +196,19 @@ trait TreeServiceTrait
 
         $nodeId = $form->nodeId;
         if ($nodeId === null) {
-            throw new \InvalidArgumentException('Node ID is required for update');
+            throw new InvalidArgumentException('Node ID is required for update');
         }
 
         $transaction = Yii::$app->db->beginTransaction();
         try {
             $node = $this->getNode((int)$nodeId);
 
-            // Обновляем через abstract метод
-            $node = $this->updateEntity($node, $form);
+            // Обновляем через updater
+            /** @var Node $node */
+            $node = ($this->entityUpdater)($node, $form);
 
             if (!$node->save()) {
-                throw new \RuntimeException('Failed to save node: ' . json_encode($node->errors));
+                throw new RuntimeException('Failed to save node: ' . json_encode($node->errors));
             }
 
             $transaction->commit();
@@ -202,6 +222,10 @@ trait TreeServiceTrait
 
     /**
      * Удалить узел
+     *
+     * @param int $nodeId ID удаляемого узла
+     * @param string $mode Режим: 'subtree' (с потомками) или 'reparent' (потомков к родителю)
+     * @throws DomainException Если узел не найден или удаление заблокировано deleteGuard
      */
     public function deleteNode(int $nodeId, string $mode = 'subtree'): void
     {
@@ -211,27 +235,28 @@ trait TreeServiceTrait
             $nsRepo = $nsService->getRepository();
             $node = $this->getNode($nodeId);
 
+            // Проверка через deleteGuard (если настроен)
+            if ($this->deleteGuard !== null) {
+                ($this->deleteGuard)($node);
+            }
+
             if ($mode === 'subtree') {
-                // Удалить узел с потомками
                 $nsService->deleteWithChildren($node);
             } else {
-                // Режим reparent - переместить потомков к родителю
+                // Режим reparent
                 if ($nsRepo->isRoot($node)) {
-                    // Если удаляется root, делаем детей новыми root'ами
                     $children = $nsRepo->findChildren($node);
                     foreach ($children as $child) {
                         $nsService->makeRoot($child);
                     }
                     // Перечитываем узел, т.к. его lft/rgt изменились
                     $node = $this->getNode($nodeId);
-                    // Удаляем оставшийся пустой корень
                     $nsService->deleteWithChildren($node);
                     // Нормализуем sort_order
                     if ($nsRepo->getColumns()->hasSortableRoots()) {
                         $nsRepo->reindexRootSort();
                     }
                 } else {
-                    // Не корневой — NestedSetsCore автоматически «поднимает» дочерних к родителю
                     $nsService->deletePromotingChildren($node);
                 }
             }
@@ -246,14 +271,19 @@ trait TreeServiceTrait
 
     /**
      * Переместить узел
+     *
+     * @param int $nodeId ID перемещаемого узла
+     * @param int|null $targetParentId ID целевого родителя (null = сделать root)
+     * @param string $position Позиция: 'inside', 'before', 'after'
+     * @param int|null $referenceId ID узла-ориентира (для before/after)
+     * @return Node Перемещённый узел
      */
     public function moveNode(
         int    $nodeId,
         ?int   $targetParentId,
         string $position,
         ?int   $referenceId = null
-    ): Node
-    {
+    ): Node {
         $transaction = Yii::$app->db->beginTransaction();
         try {
             $nsService = $this->getNestedSetsService();
@@ -261,11 +291,8 @@ trait TreeServiceTrait
             $node = $this->getNode($nodeId);
 
             if ($position === 'inside') {
-                // Перемещение внутрь targetParent
                 if ($targetParentId === null || $targetParentId === 0) {
-                    // Делаем root
                     $nsService->makeRoot($node);
-                    // Назначаем sort_order = max + 1
                     if ($nsRepo->getColumns()->hasSortableRoots()) {
                         /** @var Node $refreshed */
                         $refreshed = $nsRepo->findOne($nodeId);
@@ -281,9 +308,8 @@ trait TreeServiceTrait
                     $nsService->moveAppendTo($node, $parent);
                 }
             } else {
-                // Перемещение before/after reference
                 if ($referenceId === null) {
-                    throw new \InvalidArgumentException('referenceId is required for before/after position');
+                    throw new InvalidArgumentException('referenceId is required for before/after position');
                 }
 
                 /** @var Node $reference */
@@ -292,13 +318,11 @@ trait TreeServiceTrait
                     throw new DomainException("Reference node not found: {$referenceId}");
                 }
 
-                // Проверяем, являются ли ОБА узла корнями с сортировкой
                 $bothRoots = $nsRepo->isRoot($node)
                     && $nsRepo->isRoot($reference)
                     && $nsRepo->getColumns()->hasSortableRoots();
 
                 if ($bothRoots) {
-                    // Сортировка корней через sort_order без перестройки lft/rgt
                     if ($position === 'before') {
                         $nsService->moveRootBefore($node, $reference);
                     } else {
@@ -313,7 +337,6 @@ trait TreeServiceTrait
                 }
             }
 
-            // Обновляем данные узла из БД
             /** @var Node $result */
             $result = $nsRepo->findOne($nodeId);
             if (!$result) {
@@ -330,7 +353,10 @@ trait TreeServiceTrait
     }
 
     /**
-     * Переключить статус узла
+     * Переключить статус узла (0 ↔ 1)
+     *
+     * @param int $nodeId ID узла
+     * @return Node Узел с обновлённым статусом
      */
     public function toggleStatus(int $nodeId): Node
     {
@@ -340,7 +366,7 @@ trait TreeServiceTrait
             $node->status = $node->status ? 0 : 1;
 
             if (!$node->save()) {
-                throw new \RuntimeException('Failed to toggle status: ' . json_encode($node->errors));
+                throw new RuntimeException('Failed to toggle status: ' . json_encode($node->errors));
             }
 
             $transaction->commit();
@@ -352,8 +378,13 @@ trait TreeServiceTrait
         }
     }
 
+    // =========================================================================
+    // Сортировка корней
+    // =========================================================================
+
     /**
      * Переместить корень перед другим корнем в порядке сортировки
+     *
      * @throws Throwable
      */
     public function moveRootBefore(int $rootId, int $targetRootId): void
@@ -376,6 +407,7 @@ trait TreeServiceTrait
 
     /**
      * Переместить корень после другого корня в порядке сортировки
+     *
      * @throws Throwable
      */
     public function moveRootAfter(int $rootId, int $targetRootId): void
@@ -398,6 +430,7 @@ trait TreeServiceTrait
 
     /**
      * Переместить корень на конкретную позицию (1-based)
+     *
      * @throws Throwable
      */
     public function moveRootToPosition(int $rootId, int $position): void
@@ -415,6 +448,7 @@ trait TreeServiceTrait
 
     /**
      * Нормализовать sort_order всех корней (1, 2, 3, ...)
+     *
      * @throws Throwable
      */
     public function reindexRoots(): void
@@ -422,71 +456,15 @@ trait TreeServiceTrait
         $this->getNestedSetsService()->reindexRoots();
     }
 
-    /**
-     * Получить путь от корня до узла (breadcrumbs)
-     *
-     * @param int $nodeId
-     * @return array
-     */
-    protected function getPath(int $nodeId): array
-    {
-        $node = $this->getNode($nodeId);
-        $nsRepo = $this->getRepository();
-
-        return $nsRepo->findParents($node);
-    }
-
-    /**
-     * Проверить, является ли узел потомком другого узла
-     *
-     * @param int $nodeId ID проверяемого узла
-     * @param int $ancestorId ID предполагаемого предка
-     * @return bool
-     */
-    protected function isDescendantOf(int $nodeId, int $ancestorId): bool
-    {
-        $node = $this->getNode($nodeId);
-        $ancestor = $this->getNode($ancestorId);
-        $nsRepo = $this->getRepository();
-
-        return $nsRepo->isChildOf($node, $ancestor);
-    }
-
-    /**
-     * Сохранить узел в дерево
-     *
-     * @param ActiveRecord $node
-     * @param int|null $parentId ID родителя (null = root)
-     * @return int ID созданного узла
-     * @throws Throwable
-     */
-    protected function saveAsTreeNode(ActiveRecord $node,?int $parentId = null): int
-    {
-        $nsService = $this->getNestedSetsService();
-
-        if ($parentId !== null) {
-            $parent = $this->getNode($parentId);
-            return $nsService->appendTo($parent, $node);
-        }
-
-        return $nsService->createRoot($node);
-    }
-
-    /**
-     * Получить все корневые узлы
-     *
-     * @return array
-     */
-    protected function getRoots(): array
-    {
-        return $this->getRepository()->findRoots();
-    }
+    // =========================================================================
+    // Вспомогательные методы
+    // =========================================================================
 
     /**
      * Проверить, можно ли переместить узел в target
      *
-     * @param int $nodeId
-     * @param int $targetId
+     * @param int $nodeId ID перемещаемого узла
+     * @param int $targetId ID целевого узла
      * @return bool
      */
     public function canMoveHere(int $nodeId, int $targetId): bool
@@ -499,7 +477,6 @@ trait TreeServiceTrait
         $target = $this->getNode($targetId);
         $nsRepo = $this->getRepository();
 
-        // Нельзя переместить в самого себя или своего потомка
         return !$nsRepo->isChildOf($target, $node);
     }
 }

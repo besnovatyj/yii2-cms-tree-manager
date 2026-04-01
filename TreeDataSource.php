@@ -353,34 +353,4 @@ class TreeDataSource
         return (string)$status;
     }
 
-    /**
-     * Создать билдер дерева для hierarchical формата
-     *
-     * @param array $nodes Плоский массив узлов
-     * @return array Иерархический массив
-     */
-    public static function buildHierarchy(array $nodes): array
-    {
-        $tree = [];
-        $lookup = [];
-
-        // Индексируем узлы по ID
-        foreach ($nodes as $node) {
-            $node['children'] = [];
-            $lookup[$node['id']] = $node;
-        }
-
-        // Строим дерево
-        foreach ($lookup as $id => $node) {
-            if ($node['parentId'] === null) {
-                $tree[] = &$lookup[$id];
-            } else {
-                if (isset($lookup[$node['parentId']])) {
-                    $lookup[$node['parentId']]['children'][] = &$lookup[$id];
-                }
-            }
-        }
-
-        return $tree;
-    }
 }
