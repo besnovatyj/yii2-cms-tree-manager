@@ -92,7 +92,7 @@ class TreeController extends Controller
         }
 
         $parentId = $data['parentId'] ?? null;
-        $form = new $this->createFormClass(null, $parentId);
+        $form = new $this->createFormClass(null, (int)$parentId);
 
         if (!$form->load($data) || !$form->validate()) {
             return [
