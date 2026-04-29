@@ -2,15 +2,15 @@
 
 declare(strict_types=1);
 
-namespace common\treeModule;
+namespace Besnovatyj\TreeManager\Manager;
 
 use Closure;
-use common\NestedSetsCore\claude\NestedSetsColumnMap;
-use common\NestedSetsCore\claude\NestedSetsRepository;
-use common\NestedSetsCore\claude\NestedSetsService;
-use common\treeModule\entities\Node;
-use common\treeModule\forms\TreeNodeFormInterface;
-use common\treeModule\services\TreeServiceInterface;
+use Besnovatyj\TreeManager\Core\claude\NestedSetsColumnMap;
+use Besnovatyj\TreeManager\Core\claude\NestedSetsRepository;
+use Besnovatyj\TreeManager\Core\claude\NestedSetsService;
+use Besnovatyj\TreeManager\Manager\entities\Node;
+use Besnovatyj\TreeManager\Manager\forms\TreeNodeFormInterface;
+use Besnovatyj\TreeManager\Manager\services\TreeServiceInterface;
 use DomainException;
 use InvalidArgumentException;
 use RuntimeException;

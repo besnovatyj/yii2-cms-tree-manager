@@ -1,450 +1,575 @@
-# TODO - неактуально, обновить
+# Nested Sets Manager — Управление деревьями Nested Sets для Yii2
 
+Пакет предоставляет универсальный набор классов для интеграции управления Nested Sets деревьями в любой Yii2 модуль:
+фасад CRUD-операций, generic контроллер, TypeScript виджет и адаптер данных.
 
-# TreeModule - Универсальная интеграция Nested Sets для Yii2
+## Возможности
 
-Модуль предоставляет готовую кодовую базу для быстрой интеграции Tree Widget (TypeScript) в любой Yii2 модуль, использующий Nested Sets.
-
-## 🎯 Возможности
-
-- ✅ Готовый Yii2 виджет для рендеринга дерева
-- ✅ Типовые CRUD action'ы через trait
-- ✅ Сервисный слой для работы с деревом
-- ✅ Адаптер данных для связи AR моделей с TS виджетом
-- ✅ Поддержка lazy loading
-- ✅ Поддержка multi-tree (несколько деревьев в одной таблице)
-- ✅ Полная типизация и совместимость с TypeScript виджетом
-- ✅ Минимальный boilerplate код
+- Готовый Yii2 виджет (TypeScript) для управления деревом
+- Generic контроллер с полным набором CRUD actions
+- Фасад `TreeManager` для работы с деревом через DI-контейнер
+- Адаптер данных `TreeDataSource` для связи AR моделей с виджетом
+- Утилиты чтения `TreeQueryScope` (dropdownTree, breadcrumbs, descendants и т.д.)
+- Поддержка lazy loading, multi-tree, серверных форм
+- Drag & Drop (desktop + mobile long-press)
+- Сортировка корневых узлов
+- Проверка целостности дерева
 
 ---
 
-## 📦 Установка
+## Архитектура
 
-### 1. Убедитесь что TypeScript виджет собран
+```
+Модуль (Gallery, Menu, ...)
+    │
+    ├─ config/container.php          → регистрирует TreeManager в DI
+    ├─ entities/Category.php         → extends Node
+    ├─ forms/backend/CategoryForm.php → implements TreeNodeFormInterface
+    ├─ controllers/backend/          → extends TreeController
+    └─ views/backend/category/       → TreeWidget::widget([...])
 
-```bash
-cd /workspace/app/common/treeWidget
-npm install
-npm run build
+Пакет tree-manager
+    │
+    ├─ nested-sets-core/             → NestedSetsService, NestedSetsRepository, NestedSetsColumnMap
+    └─ nested-sets-manager/
+        ├─ TreeManager.php           → Фасад CRUD (конфигурируется через DI)
+        ├─ TreeController.php        → Generic контроллер с actions
+        ├─ TreeDataSource.php        → AR → DTO адаптер для виджета
+        ├─ TreeQueryScope.php        → Read-утилиты (dropdown, breadcrumbs, ...)
+        ├─ TreeWidget.php            → Yii2 виджет
+        ├─ entities/Node.php         → Базовый AR класс узла
+        ├─ forms/TreeNodeFormInterface.php
+        └─ services/TreeServiceInterface.php
 ```
 
-### 2. Подготовьте Entity модель
+---
 
-Ваша модель должна использовать `paulzi/yii2-nested-sets`:
+## Пошаговая интеграция
+
+Ниже — реальный пример из модуля Gallery.
+
+### Шаг 1. Entity — наследовать Node
+
+Модель дерева наследует `Node` и определяет фабричные методы `create()` / `edit()`:
 
 ```php
 <?php
 
-namespace modules\yourmodule\entities;
+namespace Besnovatyj\Gallery\entities;
 
-use paulzi\nestedsets\NestedSetsBehavior;
-use yii\db\ActiveRecord;
+use Besnovatyj\TreeManager\Manager\entities\Node;
 
 /**
  * @property int $id
- * @property int $tree
  * @property int $lft
  * @property int $rgt
  * @property int $depth
- * @property int $status
+ * @property int $tree
  * @property string $name
- *
- * @mixin NestedSetsBehavior
+ * @property string $slug
+ * @property string $description
+ * @property int $status
+ * @property int $sort_order
  */
-class YourEntity extends ActiveRecord
+class Category extends Node
 {
-    public function behaviors(): array
+    public static function create($name, $slug, $description, ...): self
     {
-        return [
-            [
-                'class' => NestedSetsBehavior::class,
-                'treeAttribute' => 'tree',
-            ],
-        ];
+        $category = new static();
+        $category->name = $name;
+        $category->slug = $slug;
+        $category->description = $description;
+        // ...
+        return $category;
     }
 
-    public function transactions(): array
+    public function edit($name, $slug, $description, ...): void
     {
-        return [
-            self::SCENARIO_DEFAULT => self::OP_ALL,
-        ];
+        $this->name = $name;
+        $this->slug = $slug;
+        $this->description = $description;
+        // ...
     }
 
     public static function tableName(): string
     {
-        return '{{%yourmodule_entities}}';
+        return '{{%gallery_categories}}';
+    }
+
+    public function transactions(): array
+    {
+        return [self::SCENARIO_DEFAULT => self::OP_ALL];
     }
 }
 ```
 
-### 3. Создайте Controller с TreeControllerTrait
+### Шаг 2. Миграция — структура таблицы
+
+Обязательные колонки для Nested Sets:
+
+```php
+$this->createTable('{{%gallery_categories}}', [
+    'id' => $this->primaryKey(),
+    'tree' => $this->integer(10)->null(),
+    'lft' => $this->integer(10)->notNull(),
+    'rgt' => $this->integer(10)->notNull(),
+    'depth' => $this->integer(10)->notNull(),
+    'status' => $this->smallInteger(1)->defaultValue(0),
+    'sort_order' => $this->integer(10)->defaultValue(0),
+    // ... ваши поля
+]);
+
+// Индексы для производительности
+$this->createIndex('idx-depth', '{{%gallery_categories}}', 'depth');
+$this->createIndex('idx-tree-rgt', '{{%gallery_categories}}', ['tree', 'rgt']);
+$this->createIndex('idx-tree-lft-rgt', '{{%gallery_categories}}', ['tree', 'lft', 'rgt']);
+```
+
+### Шаг 3. Форма — реализовать TreeNodeFormInterface
+
+Форма должна реализовать `TreeNodeFormInterface` с обязательными свойствами `nodeId`, `parentId`, `status`:
 
 ```php
 <?php
 
-namespace modules\yourmodule\controllers\backend;
+namespace Besnovatyj\Gallery\forms\backend;
 
-use common\treeModule\controllers\TreeControllerTrait;
-use common\treeModule\TreeDataSource;
-use modules\yourmodule\entities\YourEntity;
-use yii\db\ActiveRecord;
-use yii\helpers\Url;
+use Besnovatyj\TreeManager\Manager\forms\TreeNodeFormInterface;
 
-class TreeController extends \yii\web\Controller
+class CategoryForm extends CompositeForm implements TreeNodeFormInterface
 {
-    use TreeControllerTrait;
-
-    /**
-     * Указываем класс AR модели
-     */
-    protected function getTreeModelClass(): string
-    {
-        return YourEntity::class;
+    public int|string|null $nodeId = null {
+        get { return $this->nodeId; }
+    }
+    public int|string|null $parentId = null {
+        get { return $this->parentId; }
+    }
+    public int|string $status = 0 {
+        get { return $this->status; }
     }
 
-    /**
-     * Создаём TreeDataSource с кастомным transformer
-     */
-    protected function getTreeDataSource(): TreeDataSource
+    public string $name = '';
+    public string $slug = '';
+    public string $description = '';
+
+    private ?Category $_category = null;
+
+    public function __construct(?Category $category = null, ?int $parentId = null, $config = [])
     {
-        return new TreeDataSource(
-            YourEntity::class,
-            function (YourEntity $model) {
+        $this->parentId = $parentId;
+        if ($category) {
+            $this->nodeId = $category->id;
+            $this->name = $category->name;
+            $this->slug = $category->slug;
+            $this->description = $category->description;
+            $this->_category = $category;
+        }
+        parent::__construct($config);
+    }
+
+    // formName() должен возвращать '' для корректной работы с TreeController
+    public function formName(): string
+    {
+        return '';
+    }
+
+    // ...rules, attributeLabels и т.д.
+}
+```
+
+### Шаг 4. DI-контейнер — зарегистрировать TreeManager
+
+В `config/container.php` модуля:
+
+```php
+<?php
+
+use Besnovatyj\Gallery\entities\Category;
+use Besnovatyj\TreeManager\Manager\entities\Node;
+use Besnovatyj\TreeManager\Manager\forms\TreeNodeFormInterface;
+use Besnovatyj\TreeManager\Manager\TreeManager;
+use Besnovatyj\TreeManager\Manager\TreeQueryScope;
+
+return function (\yii\di\Container $container): void {
+    // TreeManager — главный сервис управления деревом
+    $container->setSingleton('gallery.tree.manager', function () use ($container) {
+        $galleriesRepo = new GalleryRepository();
+        return new TreeManager(
+            modelClass: Category::class,
+
+            // Фабрика создания нового узла
+            entityFactory: function (TreeNodeFormInterface $form): Category {
+                return Category::create(
+                    $form->name,
+                    $form->slug,
+                    $form->description,
+                    // ...
+                );
+            },
+
+            // Обновление существующего узла
+            entityUpdater: function (Node $node, TreeNodeFormInterface $form): Node {
+                /** @var Category $node */
+                $node->edit(
+                    $form->name,
+                    $form->slug,
+                    $form->description,
+                    // ...
+                );
+                return $node;
+            },
+
+            // Опционально: проверка перед удалением
+            deleteGuard: function (Node $node) use ($galleriesRepo): void {
+                /** @var Category $node */
+                if ($galleriesRepo->existsByMainCategory($node->id)) {
+                    throw new DomainException('Нельзя удалить категорию с привязанными элементами.');
+                }
+            },
+        );
+    });
+
+    // Опционально: TreeQueryScope для read-операций
+    $container->setSingleton('gallery.tree.scope', function () {
+        return new TreeQueryScope(Category::class);
+    });
+};
+```
+
+### Шаг 5. Контроллер — наследовать TreeController
+
+```php
+<?php
+
+namespace Besnovatyj\Gallery\controllers\backend;
+
+use Besnovatyj\Gallery\entities\Category;
+use Besnovatyj\Gallery\forms\backend\CategoryForm;
+use Besnovatyj\TreeManager\Manager\controllers\TreeController;
+use Besnovatyj\TreeManager\Manager\TreeDataSource;
+use Yii;
+
+class CategoryController extends TreeController
+{
+    public function __construct($id, $module, $config = [])
+    {
+        $this->treeManager = Yii::$container->get('gallery.tree.manager');
+
+        $this->dataSource = new TreeDataSource(
+            Category::class,
+            function (Category $model) {
                 return [
+                    'id' => $model->id,
                     'title' => $model->name,
-                    // Добавьте любые дополнительные поля
-                    'customField' => $model->someField,
+                    'slug' => $model->slug,
                 ];
             },
-            ['name', 'someField'] // Дополнительные поля для SELECT
+            'sort_order' // Атрибут сортировки корней
         );
-    }
 
-    /**
-     * Создание узла из данных POST
-     */
-    protected function createNodeFromRequest(array $data): ActiveRecord
-    {
-        $entity = new YourEntity();
-        $entity->name = $data['name'] ?? '';
-        $entity->status = $data['status'] ?? 1;
-        return $entity;
-    }
+        $this->createFormClass = CategoryForm::class;
+        $this->updateFormClass = CategoryForm::class;
+        $this->formView = '_form';
+        $this->indexTitle = 'Управление категориями';
 
-    /**
-     * Обновление узла из данных POST
-     */
-    protected function updateNodeFromRequest(ActiveRecord $node, array $data): void
-    {
-        /** @var YourEntity $node */
-        $node->name = $data['name'] ?? $node->name;
-        $node->status = $data['status'] ?? $node->status;
-    }
-
-    /**
-     * Action для отображения страницы с деревом
-     */
-    public function actionIndex(): string
-    {
-        return $this->render('index');
+        parent::__construct($id, $module, $config);
     }
 }
 ```
 
-### 4. Создайте View с виджетом
+**Альтернативный вариант** — без наследования, через `controllerMap` в `Module.php`:
 
-`modules/yourmodule/views/backend/tree/index.php`:
+```php
+use Besnovatyj\TreeManager\Manager\controllers\TreeController;
+use yii\di\Instance;
+
+$this->controllerMap['category'] = [
+    'class' => TreeController::class,
+    'treeManager' => Instance::of('gallery.tree.manager'),
+    'dataSource' => new TreeDataSource(Category::class, ...),
+    'createFormClass' => CategoryForm::class,
+    'updateFormClass' => CategoryForm::class,
+    'formView' => '@Besnovatyj/Gallery/views/backend/category/_form',
+    'indexTitle' => 'Управление категориями',
+];
+```
+
+### Шаг 6. View — TreeWidget
+
+`views/backend/category/index.php`:
 
 ```php
 <?php
 
-use common\treeModule\TreeWidget;
-use common\treeModule\TreeDataSource;
-use modules\yourmodule\entities\YourEntity;
+use Besnovatyj\Gallery\forms\backend\CategoryForm;
+use Besnovatyj\TreeManager\Manager\TreeDataSource;
+use Besnovatyj\TreeManager\Manager\TreeWidget;
 use yii\helpers\Url;
 
-/** @var yii\web\View $this */
-
-$this->title = 'Управление деревом';
+/** @var TreeDataSource $treeDataSource */
 
 ?>
 
-<div class="tree-page">
-    <h1><?= $this->title ?></h1>
+<?= TreeWidget::widget([
+    'dataSource' => $treeDataSource,
 
-    <?= TreeWidget::widget([
-        'dataSource' => new TreeDataSource(
-            YourEntity::class,
-            function (YourEntity $model) {
-                return [
-                    'title' => $model->name,
-                ];
-            }
-        ),
-        'endpoints' => [
-            'loadChildren' => Url::to(['/yourmodule/tree/load-children']),
-            'createNode' => Url::to(['/yourmodule/tree/create']),
-            'updateNode' => Url::to(['/yourmodule/tree/update']),
-            'deleteNode' => Url::to(['/yourmodule/tree/delete']),
-            'moveNode' => Url::to(['/yourmodule/tree/move']),
-            'toggleStatus' => Url::to(['/yourmodule/tree/toggle-status']),
+    'endpoints' => [
+        'loadChildren' => Url::to(['/Gallery/backend/category/load-children']),
+        'createNode' => Url::to(['/Gallery/backend/category/create']),
+        'updateNode' => Url::to(['/Gallery/backend/category/update']),
+        'deleteNode' => Url::to(['/Gallery/backend/category/delete']),
+        'moveNode' => Url::to(['/Gallery/backend/category/move']),
+        'toggleStatus' => Url::to(['/Gallery/backend/category/toggle-status']),
+        'checkIntegrity' => Url::to(['/Gallery/backend/category/check-integrity']),
+    ],
+
+    'serverForms' => [
+        'enabled' => true,
+        'display' => 'modal',
+        'errorStrategy' => 'both',
+        'operations' => [
+            'create' => true,
+            'edit' => true,
         ],
-        'permissions' => [
-            'canCreate' => Yii::$app->user->can('yourmodule.create'),
-            'canUpdate' => Yii::$app->user->can('yourmodule.update'),
-            'canDelete' => Yii::$app->user->can('yourmodule.delete'),
-            'canMove' => Yii::$app->user->can('yourmodule.move'),
-        ],
-        'titleField' => 'title',
-        'enablePersistence' => true,
-        'storageKey' => 'yourmodule-tree-state',
-    ]) ?>
-</div>
+        'getFormUrl' => Url::to(['/Gallery/backend/category/get-form']),
+    ],
+
+    'permissions' => [
+        'canCreate' => true,
+        'canUpdate' => true,
+        'canDelete' => true,
+        'canMove' => true,
+    ],
+
+    'titleField' => 'title',
+    'enablePersistence' => true,
+    'storageKey' => 'Gallery-category-tree-state',
+]) ?>
 ```
 
-### 5. (Опционально) Используйте TreeServiceTrait в сервисах
+### Шаг 7. View формы — _form.php
+
+Форма рендерится серверными формами (server forms) в модальном окне. Обязательны скрытые поля `nodeId` и `parentId`:
 
 ```php
-<?php
+<?php $form = ActiveForm::begin(); ?>
+<?= $form->errorSummary($model) ?>
 
-namespace modules\yourmodule\services;
+<?php if ($model->parentId !== null) {
+    echo $form->field($model, 'parentId')->hiddenInput()->label(false);
+} ?>
+<?= $form->field($model, 'nodeId')->hiddenInput()->label(false) ?>
 
-use common\treeModule\services\TreeServiceTrait;
-use modules\yourmodule\entities\YourEntity;
-use modules\yourmodule\repositories\YourRepository;
+<?= $form->field($model, 'name')->textInput(['maxlength' => true]) ?>
+<?= $form->field($model, 'slug')->textInput(['maxlength' => true]) ?>
+<?= $form->field($model, 'description')->textarea(['rows' => 2]) ?>
+<?= $form->field($model, 'status')->dropDownList([true => 'Вкл.', false => 'Выкл.']) ?>
 
-class YourService
-{
-    use TreeServiceTrait;
-
-    private YourRepository $repository;
-
-    public function __construct(YourRepository $repository)
-    {
-        $this->repository = $repository;
-    }
-
-    protected function getTreeModelClass(): string
-    {
-        return YourEntity::class;
-    }
-
-    /**
-     * Создать новый элемент
-     */
-    public function create(string $name, ?int $parentId = null): YourEntity
-    {
-        $entity = new YourEntity();
-        $entity->name = $name;
-        $entity->status = 1;
-
-        // Используем метод из trait
-        $this->saveAsTreeNode($entity, $parentId);
-
-        return $entity;
-    }
-
-    /**
-     * Переместить элемент
-     */
-    public function move(int $nodeId, ?int $targetParentId): bool
-    {
-        // Используем метод из trait
-        return $this->moveNode($nodeId, $targetParentId, 'inside');
-    }
-
-    /**
-     * Получить breadcrumbs до узла
-     */
-    public function getBreadcrumbs(int $nodeId): array
-    {
-        // Используем метод из trait
-        return $this->getPath($nodeId);
-    }
-}
+<?php ActiveForm::end(); ?>
 ```
 
 ---
 
-## 🔧 API Reference
+## API Reference
 
-### TreeWidget
+### TreeManager
 
-**Обязательные параметры:**
-
-- `dataSource` - экземпляр `TreeDataSource`
-- `endpoints` - массив URL для CRUD операций
-
-**Опциональные параметры:**
-
-- `permissions` - права доступа (по умолчанию все `true`)
-- `titleField` - поле для отображения заголовка (по умолчанию `'name'`)
-- `treeId` - ID конкретного дерева для multi-tree
-- `enablePersistence` - сохранение состояния в localStorage (по умолчанию `true`)
-- `storageKey` - ключ для localStorage
-- `containerOptions` - HTML атрибуты контейнера
-- `jsOptions` - дополнительные опции для JS виджета
-
-### TreeDataSource
+Фасад для всех CRUD-операций над деревом. Конфигурируется через конструктор и регистрируется в DI-контейнере.
 
 **Конструктор:**
 
 ```php
-new TreeDataSource(
-    string $modelClass,           // AR класс с NestedSetsBehavior
-    ?callable $nodeTransformer,   // Callback для преобразования модели
-    array $selectFields = []      // Дополнительные поля для SELECT
+new TreeManager(
+    string $modelClass,               // AR класс (наследник Node)
+    Closure $entityFactory,            // fn(TreeNodeFormInterface): Node — создание
+    Closure $entityUpdater,            // fn(Node, TreeNodeFormInterface): Node — обновление
+    ?NestedSetsColumnMap $columnMap,   // Маппинг колонок (по умолчанию стандартный)
+    ?Closure $deleteGuard,             // fn(Node): void — проверка перед удалением
 )
 ```
 
 **Методы:**
 
-- `fetchTree(?int $treeId): array` - загрузить всё дерево
-- `loadChildren($parentId): array` - загрузить детей (lazy)
-- `getNode($nodeId): ?array` - получить один узел
-- `modelToDto(ActiveRecord $model): array` - преобразовать в DTO
-- `static buildHierarchy(array $nodes): array` - построить иерархию
+| Метод | Описание |
+|-------|---------|
+| `createNode(TreeNodeFormInterface $form): Node` | Создать узел |
+| `updateNode(TreeNodeFormInterface $form): Node` | Обновить узел |
+| `deleteNode(int $nodeId, string $mode = 'subtree'): void` | Удалить узел (mode: `subtree` или `reparent`) |
+| `moveNode(int $nodeId, ?int $targetParentId, string $position, ?int $referenceId = null): Node` | Переместить узел (position: `inside`, `before`, `after`) |
+| `toggleStatus(int $nodeId): Node` | Переключить статус |
+| `getNode(int $nodeId): Node` | Получить узел по ID |
+| `moveRootBefore(int $rootId, int $targetRootId): void` | Переместить корень перед другим |
+| `moveRootAfter(int $rootId, int $targetRootId): void` | Переместить корень после другого |
+| `reindexRoots(): void` | Перенумеровать sort_order корней |
+| `canMoveHere(int $nodeId, int $targetId): bool` | Проверка возможности перемещения |
 
-### TreeControllerTrait
+### TreeController
 
-**Абстрактные методы (нужно реализовать):**
+Generic контроллер. Все зависимости — через public-свойства.
 
-- `getTreeModelClass(): string`
-- `getTreeDataSource(): TreeDataSource`
-- `createNodeFromRequest(array $data): ActiveRecord`
-- `updateNodeFromRequest(ActiveRecord $node, array $data): void`
+**Свойства (задаются в конструкторе или через controllerMap):**
 
-**Доступные action'ы:**
+| Свойство | Тип | Описание |
+|----------|-----|---------|
+| `$treeManager` | `TreeManager` | Менеджер дерева |
+| `$dataSource` | `TreeDataSource` | Источник данных для виджета |
+| `$createFormClass` | `string` | Класс формы создания |
+| `$updateFormClass` | `string` | Класс формы редактирования |
+| `$formView` | `string` | Путь к view-файлу формы |
+| `$indexTitle` | `string` | Заголовок страницы index |
 
-- `actionLoadChildren($id)` - GET/POST `/load-children?id=123`
-- `actionCreate()` - POST `/create`
-- `actionUpdate($id)` - POST `/update?id=123`
-- `actionDelete($id)` - POST `/delete?id=123`
-- `actionMove()` - POST `/move`
-- `actionToggleStatus($id)` - POST `/toggle-status?id=123`
-- `actionCheckIntegrity()` - GET/POST `/check-integrity`
+**Actions:**
 
-### TreeServiceTrait
+| Action | HTTP | Описание |
+|--------|------|---------|
+| `actionIndex()` | GET | Страница с виджетом |
+| `actionCreate()` | POST | Создать узел (JSON) |
+| `actionUpdate(int $id)` | POST | Обновить узел (JSON) |
+| `actionDelete(int $id)` | POST | Удалить узел (JSON) |
+| `actionMove()` | POST | Переместить узел (JSON) |
+| `actionToggleStatus(int $id)` | POST | Переключить статус (JSON) |
+| `actionLoadChildren(int $id)` | GET | Lazy loading потомков (JSON) |
+| `actionGetForm()` | GET | Получить HTML формы (JSON) |
+| `actionCheckIntegrity()` | GET | Проверка целостности дерева (JSON) |
 
-**Абстрактные методы:**
+### TreeDataSource
 
-- `getTreeModelClass(): string`
+Адаптер: преобразует AR модели в TreeNodeDto для TypeScript виджета.
 
-**Доступные методы:**
-
-- `saveAsTreeNode($node, $parentId): bool` - сохранить узел в дерево
-- `moveNode($nodeId, $targetParentId, $position, $referenceId): bool`
-- `deleteNode($nodeId): bool`
-- `getDescendants($nodeId, $depth): array`
-- `getChildren($nodeId): array`
-- `getRoots(): array`
-- `getPath($nodeId): array` - breadcrumbs
-- `isDescendantOf($nodeId, $ancestorId): bool`
-- `moveUp($nodeId): bool`
-- `moveDown($nodeId): bool`
-- `getNodeDepth($nodeId): int`
-- `isRoot($nodeId): bool`
-- `hasChildren($nodeId): bool`
-
----
-
-## 📋 Примеры использования
-
-### Multi-Tree (несколько деревьев в одной таблице)
+**Конструктор:**
 
 ```php
-// В контроллере
-public function actionIndex(int $treeId = 1): string
-{
-    return $this->render('index', ['treeId' => $treeId]);
-}
-
-// В view
-<?= TreeWidget::widget([
-    'dataSource' => new TreeDataSource(Menu::class),
-    'treeId' => $treeId, // Указываем конкретное дерево
-    'endpoints' => [...],
-]) ?>
+new TreeDataSource(
+    string $modelClass,                // AR класс (наследник Node)
+    ?callable $nodeTransformer = null, // fn(Node): array — кастомизация DTO
+    ?string $rootSortAttribute = null  // Атрибут сортировки корней (например, 'sort_order')
+)
 ```
 
-### Кастомная трансформация данных
+**Методы:**
+
+| Метод | Описание |
+|-------|---------|
+| `fetchTree(?int $treeId = null): array` | Загрузить всё дерево (или конкретное по treeId) |
+| `loadChildren(int $parentId): array` | Lazy loading дочерних узлов |
+| `getNode(int $nodeId): ?array` | Получить один узел как DTO |
+| `modelToDto(Node $model): array` | Преобразовать модель в DTO |
+
+### TreeQueryScope
+
+Утилиты для read-запросов к дереву (без модификации данных).
+
+**Конструктор:**
 
 ```php
-$dataSource = new TreeDataSource(
-    Product::class,
-    function (Product $model) {
-        return [
-            'title' => $model->name,
-            'price' => $model->price,
-            'inStock' => $model->stock > 0,
-            'image' => $model->getImageUrl(),
-        ];
-    },
-    ['name', 'price', 'stock'] // SELECT только нужные поля
-);
+new TreeQueryScope(string $modelClass)
 ```
 
-### Проверка прав доступа
+**Query builders** (возвращают `ActiveQuery` для чейнирования):
+
+| Метод | Описание |
+|-------|---------|
+| `descendantsQuery(ActiveRecord $node, bool $andSelf = false)` | Все потомки узла |
+| `childrenQuery(ActiveRecord $node)` | Прямые потомки (1 уровень) |
+| `parentsQuery(ActiveRecord $node, bool $andSelf = false)` | Предки узла |
+| `rootsQuery()` | Корневые узлы |
+| `leavesQuery(ActiveRecord $node)` | Листовые узлы |
+
+**Shortcuts:**
+
+| Метод | Описание |
+|-------|---------|
+| `descendantIds(ActiveRecord $node, bool $andSelf = false): array` | ID всех потомков |
+| `childIds(ActiveRecord $node): array` | ID прямых потомков |
+
+**Предикаты:**
+
+| Метод | Описание |
+|-------|---------|
+| `isRoot(ActiveRecord $node): bool` | Является ли корнем |
+| `isLeaf(ActiveRecord $node): bool` | Является ли листом |
+| `isDescendantOf(ActiveRecord $node, ActiveRecord $ancestor): bool` | Является ли потомком |
+
+**UI-хелперы:**
+
+| Метод | Описание |
+|-------|---------|
+| `dropdownTree(string $nameAttribute = 'name', ?callable $filter = null, ?int $excludeNodeId = null, string $indent = '⚬ '): array` | Dropdown-список для `<select>` |
+| `breadcrumbs(ActiveRecord $node, string $labelAttribute = 'name', ?callable $urlCallback = null): array` | Breadcrumbs до узла |
+| `canMoveTo(ActiveRecord $node, ?ActiveRecord $target): bool` | Проверка перемещения |
+
+**Утилиты:**
+
+| Метод | Описание |
+|-------|---------|
+| `validateIntegrity(?int $treeId = null): array` | Проверка целостности дерева |
+| `exportToJson(?int $treeId = null, array $attributes = []): string` | Экспорт в JSON |
+| `buildHierarchy(array $nodes, ...): array` | Построить иерархию из плоского массива |
+
+### TreeWidget
+
+Yii2 виджет для рендеринга TypeScript виджета дерева.
+
+**Обязательные параметры:**
+
+| Свойство | Тип | Описание |
+|----------|-----|---------|
+| `dataSource` | `TreeDataSource` | Источник данных |
+| `endpoints` | `array` | URL для CRUD операций (обязательны: `createNode`, `updateNode`, `deleteNode`, `moveNode`) |
+
+**Опциональные параметры:**
+
+| Свойство | Тип | По умолчанию | Описание |
+|----------|-----|-------------|---------|
+| `permissions` | `array` | Все `true` | Права: `canCreate`, `canUpdate`, `canDelete`, `canMove`, `canToggleStatus` |
+| `titleField` | `string` | `'name'` | Поле для заголовка узла |
+| `treeId` | `?int` | `null` | ID конкретного дерева (multi-tree) |
+| `enablePersistence` | `bool` | `true` | Сохранение состояния в storage |
+| `storageKey` | `string` | `'tree-widget-state'` | Ключ storage |
+| `storageType` | `string` | `'localStorage'` | Тип: `localStorage`, `sessionStorage`, `memory` |
+| `containerOptions` | `array` | `[]` | HTML-атрибуты контейнера |
+| `serverForms` | `?array` | `null` | Конфигурация серверных форм |
+| `ui` | `array` | `[]` | UI-настройки (locale, texts, confirmDelete, deleteModes) |
+| `performance` | `array` | `[]` | Настройки (debounceMs, throttleMs) |
+| `jsOptions` | `array` | `[]` | Дополнительные опции для JS |
+
+**Конфигурация `serverForms`:**
 
 ```php
-<?= TreeWidget::widget([
-    'dataSource' => $dataSource,
-    'permissions' => [
-        'canCreate' => Yii::$app->user->can('menu.create'),
-        'canUpdate' => Yii::$app->user->can('menu.update'),
-        'canDelete' => Yii::$app->user->can('menu.delete'),
-        'canMove' => Yii::$app->user->can('menu.move'),
+'serverForms' => [
+    'enabled' => true,
+    'display' => 'modal',          // 'modal' или 'bottomSheet'
+    'errorStrategy' => 'both',     // 'fieldErrors', 'htmlReplace', 'both'
+    'operations' => [
+        'create' => true,
+        'edit' => true,
     ],
-    'endpoints' => [...],
-]) ?>
+    'getFormUrl' => Url::to(['/module/controller/get-form']),
+],
 ```
 
-### Работа с сервисами
+### TreeNodeFormInterface
+
+Контракт для форм узла:
 
 ```php
-class MenuService
+interface TreeNodeFormInterface
 {
-    use TreeServiceTrait;
-
-    protected function getTreeModelClass(): string
-    {
-        return Menu::class;
-    }
-
-    public function createRootMenu(string $name): Menu
-    {
-        $menu = new Menu();
-        $menu->name = $name;
-        $this->saveAsTreeNode($menu, null); // null = root
-        return $menu;
-    }
-
-    public function createSubMenu(string $name, int $parentId): Menu
-    {
-        $menu = new Menu();
-        $menu->name = $name;
-        $this->saveAsTreeNode($menu, $parentId);
-        return $menu;
-    }
-
-    public function getMenuBreadcrumbs(int $menuId): array
-    {
-        return $this->getPath($menuId);
-    }
-
-    public function canMoveHere(int $nodeId, int $targetId): bool
-    {
-        // Нельзя переместить в самого себя или своего потомка
-        return !$this->isDescendantOf($targetId, $nodeId) && $nodeId !== $targetId;
-    }
+    public int|string|null $nodeId { get; }
+    public int|string|null $parentId { get; }
+    public int|string $status { get; }
 }
 ```
 
+### Node
+
+Базовый AR класс для сущностей дерева. Определяет свойства: `id`, `tree`, `lft`, `rgt`, `depth`, `status`, `slug`, `sort_order`.
+
 ---
 
-## 🎨 Кастомизация стилей
+## Кастомизация стилей
 
-Виджет использует CSS переменные для темизации. Переопределите их в своём CSS:
+Виджет использует CSS-переменные:
 
 ```css
 :root {
@@ -458,72 +583,33 @@ class MenuService
     --ns-tree-border-radius: 0.25rem;
     --ns-tree-transition: all 0.2s ease;
 }
-
-/* Dark theme */
-[data-theme="dark"] {
-    --ns-tree-bg: #1a1a1a;
-    --ns-tree-border: #404040;
-    --ns-tree-text: #e0e0e0;
-}
 ```
 
 ---
 
-## 🧪 Тестирование
-
-После интеграции проверьте:
-
-1. ✅ Создание root узла
-2. ✅ Создание child узла
-3. ✅ Редактирование узла (inline + modal)
-4. ✅ Удаление узла
-5. ✅ Drag & Drop (desktop)
-6. ✅ Drag & Drop (mobile long-press)
-7. ✅ Toggle status
-8. ✅ Expand/Collapse
-9. ✅ Lazy loading (если используется)
-10. ✅ Persistence (состояние сохраняется при перезагрузке)
-
----
-
-## 🔍 Troubleshooting
+## Troubleshooting
 
 ### Виджет не рендерится
 
-Проверьте:
-- Собран ли TypeScript виджет (`npm run build` в `/app/common/treeWidget`)
+- Собран ли TypeScript виджет (dist/index.js и dist/styles.css)
 - Зарегистрирован ли `TreeAsset`
 - Есть ли данные в `dataSource->fetchTree()`
 
 ### CRUD операции не работают
 
-Проверьте:
 - URL endpoints корректны
-- CSRF токен передаётся
-- Controller использует `TreeControllerTrait`
-- Модель имеет `NestedSetsBehavior`
+- CSRF токен передаётся (TreeWidget передаёт его автоматически)
+- TreeManager зарегистрирован в DI-контейнере
+- Форма реализует `TreeNodeFormInterface`
+- `formName()` формы возвращает `''`
 
 ### Drag & Drop не работает на мобильных
 
-Проверьте:
 - CSS для `.ns-tree-node-drag-handle` загружен
 - Нет конфликтов с другими touch handlers
-- Permissions `canMove` = true
+- `permissions.canMove` = `true`
 
 ---
 
-## 📝 License
-
-MIT License
-
----
-
-## 🤝 Contributing
-
-Для улучшений и багфиксов создавайте pull request в основной репозиторий.
-
----
-
-**Дата последнего обновления:** 2026-01-25
 **Версия:** 1.0.0
-**Статус:** Production Ready ✅
+**Дата обновления:** 2026-04-29

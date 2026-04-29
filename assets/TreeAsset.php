@@ -2,18 +2,18 @@
 
 declare(strict_types=1);
 
-namespace common\treeModule\assets;
+namespace Besnovatyj\TreeManager\Manager\assets;
 
 use yii\web\AssetBundle;
 
 /**
  * TreeAsset - бандл для TypeScript Tree Widget
  *
- * Подключает скомпилированный виджет из /app/common/treeWidget/dist
+ * Подключает скомпилированный виджет из '@Besnovatyj/TreeManager/widget/dist'
  */
 class TreeAsset extends AssetBundle
 {
-    public $sourcePath = '@common/treeWidget/dist';
+    public $sourcePath = '@Besnovatyj/TreeManager/widget/dist';
 
     public $css = [
         'styles.css',

@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace common\treeModule;
+namespace Besnovatyj\TreeManager\Manager;
 
-use common\NestedSetsCore\claude\NestedSetsColumnMap;
+use Besnovatyj\TreeManager\Core\claude\NestedSetsColumnMap;
 use yii\db\ActiveQuery;
 use yii\db\ActiveRecord;
 

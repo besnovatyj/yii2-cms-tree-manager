@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace common\treeModule;
+namespace Besnovatyj\TreeManager\Manager;
 
-use common\treeModule\entities\Node;
+use Besnovatyj\TreeManager\Manager\entities\Node;
 
 /**
  * TreeDataSource - адаптер данных для TreeWidget
@@ -44,11 +44,6 @@ class TreeDataSource
     private $nodeTransformer;
 
     /**
-     * @var array Дополнительные поля для выборки из БД
-     */
-    private array $selectFields = [];
-
-    /**
      * @var string|null Атрибут сортировки корневых узлов
      */
     private ?string $rootSortAttribute;
@@ -61,18 +56,15 @@ class TreeDataSource
     /**
      * @param class-string<T> $modelClass AR класс
      * @param callable|null $nodeTransformer Callback для преобразования модели в DTO
-     * @param array $selectFields Дополнительные поля для SELECT
      * @param string|null $rootSortAttribute Атрибут сортировки корней (например, 'sort_order')
      */
     public function __construct(
         string $modelClass,
         ?callable $nodeTransformer = null,
-        array $selectFields = [],
         ?string $rootSortAttribute = null
     ) {
         $this->modelClass = $modelClass;
         $this->nodeTransformer = $nodeTransformer;
-        $this->selectFields = $selectFields;
         $this->rootSortAttribute = $rootSortAttribute;
     }
 

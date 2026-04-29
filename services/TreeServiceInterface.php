@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-namespace common\treeModule\services;
+namespace Besnovatyj\TreeManager\Manager\services;
 
-use common\NestedSetsCore\claude\NestedSetsRepository;
-use common\treeModule\entities\Node;
-use common\treeModule\forms\TreeNodeFormInterface;
+use Besnovatyj\TreeManager\Core\claude\NestedSetsRepository;
+use Besnovatyj\TreeManager\Manager\entities\Node;
+use Besnovatyj\TreeManager\Manager\forms\TreeNodeFormInterface;
 use DomainException;
 use InvalidArgumentException;
 use RuntimeException;

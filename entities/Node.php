@@ -1,6 +1,6 @@
 <?php
 
-namespace common\treeModule\entities;
+namespace Besnovatyj\TreeManager\Manager\entities;
 
 use yii\db\ActiveRecord;
 

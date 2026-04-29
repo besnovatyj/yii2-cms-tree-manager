@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace common\treeModule\forms;
+namespace Besnovatyj\TreeManager\Manager\forms;
 
 /**
  * Интерфейс формы узла дерева

@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-namespace common\treeModule\controllers;
+namespace Besnovatyj\TreeManager\Manager\controllers;
 
-use common\treeModule\entities\Node;
-use common\treeModule\TreeDataSource;
-use common\treeModule\TreeManager;
+use Besnovatyj\TreeManager\Manager\entities\Node;
+use Besnovatyj\TreeManager\Manager\TreeDataSource;
+use Besnovatyj\TreeManager\Manager\TreeManager;
 use Yii;
 use yii\web\BadRequestHttpException;
 use yii\web\Controller;

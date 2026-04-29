@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace common\treeModule;
+namespace Besnovatyj\TreeManager\Manager;
 
-use common\treeModule\assets\TreeAsset;
+use Besnovatyj\TreeManager\Manager\assets\TreeAsset;
 use yii\base\InvalidConfigException;
 use yii\base\Widget;
 use yii\helpers\Html;
@@ -13,7 +13,7 @@ use yii\helpers\Json;
 /**
  * TreeWidget - универсальный виджет для управления Nested Sets
  *
- * Использует TypeScript виджет из /app/common/treeWidget
+ * Использует TypeScript виджет из '@Besnovatyj/TreeManager/widget'
  *
  * Пример использования:
  * ```php
