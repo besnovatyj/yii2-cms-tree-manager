@@ -1,5 +1,10 @@
 <?php
 
+
+/*
+ * Copyright (c) 2026 Besnovatyj. Licensed under the MIT License.
+ */
+
 namespace Besnovatyj\TreeManager\Manager\entities;
 
 use yii\db\ActiveRecord;
