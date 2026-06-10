@@ -66,6 +66,9 @@ class TreeWidget extends Widget
 
     /**
      * @var array Права доступа
+     *
+     * ВАЖНО: это только UX-подсказка — прячет кнопки в виджете, но НЕ защищает операции.
+     * Серверный enforcement — {@see controllers\TreeController::$checkAccess}.
      */
     public array $permissions = [
         'canCreate' => true,
