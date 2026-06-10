@@ -18,7 +18,7 @@ use yii\helpers\Json;
 /**
  * TreeWidget - универсальный виджет для управления Nested Sets
  *
- * Использует TypeScript виджет из '@Besnovatyj/TreeManager/widget'
+ * Использует TypeScript виджет из npm-ядра '@besnovatyj/tree-widget-core' (бандлится в assets/dist, см. esbuild.js)
  *
  * Пример использования:
  * ```php

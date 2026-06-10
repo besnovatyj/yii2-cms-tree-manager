@@ -14,11 +14,13 @@ use yii\web\AssetBundle;
 /**
  * TreeAsset - бандл для TypeScript Tree Widget
  *
- * Подключает скомпилированный виджет из '@Besnovatyj/TreeManager/widget/dist'
+ * Подключает скомпилированный виджет из 'assets/dist' пакета (сборка esbuild.js в корне
+ * пакета: тонкая обёртка assets/src над npm-ядром @besnovatyj/tree-widget-core).
+ * До фазы 2 разделения (TODO.MD) источником был '@Besnovatyj/TreeManager/widget/dist'.
  */
 class TreeAsset extends AssetBundle
 {
-    public $sourcePath = '@Besnovatyj/TreeManager/widget/dist';
+    public $sourcePath = __DIR__ . '/../../../assets/dist';
 
     public $css = [
         'styles.css',
