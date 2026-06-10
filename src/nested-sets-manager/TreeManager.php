@@ -106,6 +106,17 @@ class TreeManager implements TreeServiceInterface
     }
 
     /**
+     * Полная проверка целостности дерева
+     * ({@see \Besnovatyj\NestedSets\NestedSetsRepository::checkIntegrity()})
+     *
+     * @return string[] Список проблем; пустой массив — дерево целостно
+     */
+    public function checkIntegrity(): array
+    {
+        return $this->getNestedSetsService()->checkIntegrity();
+    }
+
+    /**
      * Получить класс модели
      *
      * @return class-string<Node>

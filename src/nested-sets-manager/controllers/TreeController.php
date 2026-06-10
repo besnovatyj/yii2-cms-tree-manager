@@ -336,27 +336,24 @@ class TreeController extends Controller
     {
         Yii::$app->response->format = Response::FORMAT_JSON;
 
-        $modelClass = $this->treeManager->getModelClass();
+        return $this->execute(function (): array {
+            // Полная проверка из PHP-ядра (корни, lft<rgt, уникальность, непрерывность,
+            // depth против родителя, счётчик узлов) — вместо прежнего поиска
+            // только дубликатов lft/rgt; перенесена из legacy MenuRepository.
+            $errors = $this->treeManager->checkIntegrity();
 
-        $duplicates = $modelClass::find()
-            ->select(['lft', 'rgt', 'tree', 'COUNT(*) as cnt'])
-            ->groupBy(['lft', 'rgt', 'tree'])
-            ->having('cnt > 1')
-            ->asArray()
-            ->all();
+            if ($errors !== []) {
+                return [
+                    'success' => false,
+                    'errors' => $errors,
+                ];
+            }
 
-        if (!empty($duplicates)) {
             return [
-                'success' => false,
-                'errors' => ['Found duplicate lft/rgt values'],
-                'details' => $duplicates,
+                'success' => true,
+                'message' => 'Tree integrity is OK',
             ];
-        }
-
-        return [
-            'success' => true,
-            'message' => 'Tree integrity is OK',
-        ];
+        });
     }
 
     /**
