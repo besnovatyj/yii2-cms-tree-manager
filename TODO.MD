@@ -252,7 +252,14 @@ optional-полями контракта, а не спекулятивными �
   TODO.MD, docs/) впервые под версионированием. Тег `v1.0.0`.
 - ✅ `src/widget/` удалён (живёт как `@besnovatyj/tree-widget-core`, история там).
 - ✅ `src/nested-sets-core/` удалён целиком: `claude/` живёт как `besnovatyj/yii2-nested-sets`;
-  `old/` (MenuRepository/MenuService) — в бэкапе и в истории до `f2e647d`.
+  `old/` (MenuRepository/MenuService) — в бэкапе и в `/workspace/TODO/NestedSetsOldSimple/`.
+- ⚠️ Пропуск ревизии (найден besnovatyj, 2026-06-10): `old/README.MD` просил перенести более
+  полную проверку `checkIntegrity` (ревизия сканировала только nested-sets-manager и widget).
+  ✅ Перенесена: `NestedSetsRepository::checkIntegrity()` в yii2-nested-sets v1.1.0 (`2b153e4`,
+  тег v1.1.0) — корень lft=1/depth=0, lft<rgt, уникальность, непрерывность, depth против
+  родителя (стек по lft вместо legacy N+1), счётчик узлов; ColumnMap-aware, single/multi-tree.
+  `actionCheckIntegrity` фасада делегирует ей вместо поиска одних дубликатов (`d90653e`),
+  заодно ушли захардкоженные имена колонок и добавлен execute()-маппинг ошибок.
 - ✅ `!!!Важное!!!.md` удалён — обе заметки закрыты (фаза 3; v1.3.0 + чистка $forms).
 - `docs/oldest/` ОСТАВЛЕН в репо ядра (история; в npm-тарбол не попадает — files: dist/src/styles);
   идеи из него зафиксированы в ревизии выше.
