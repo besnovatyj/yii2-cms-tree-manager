@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 namespace Besnovatyj\TreeManager\Manager\services;
 
-use Besnovatyj\TreeManager\Core\claude\NestedSetsRepository;
+use Besnovatyj\NestedSets\NestedSetsRepository;
 use Besnovatyj\TreeManager\Manager\entities\Node;
 use Besnovatyj\TreeManager\Manager\forms\TreeNodeFormInterface;
 use DomainException;

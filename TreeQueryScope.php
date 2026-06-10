@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 namespace Besnovatyj\TreeManager\Manager;
 
-use Besnovatyj\TreeManager\Core\claude\NestedSetsColumnMap;
+use Besnovatyj\NestedSets\NestedSetsColumnMap;
 use yii\db\ActiveQuery;
 use yii\db\ActiveRecord;
 

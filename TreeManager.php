@@ -10,9 +10,9 @@ declare(strict_types=1);
 namespace Besnovatyj\TreeManager\Manager;
 
 use Closure;
-use Besnovatyj\TreeManager\Core\claude\NestedSetsColumnMap;
-use Besnovatyj\TreeManager\Core\claude\NestedSetsRepository;
-use Besnovatyj\TreeManager\Core\claude\NestedSetsService;
+use Besnovatyj\NestedSets\NestedSetsColumnMap;
+use Besnovatyj\NestedSets\NestedSetsRepository;
+use Besnovatyj\NestedSets\NestedSetsService;
 use Besnovatyj\TreeManager\Manager\entities\Node;
 use Besnovatyj\TreeManager\Manager\forms\TreeNodeFormInterface;
 use Besnovatyj\TreeManager\Manager\services\TreeServiceInterface;
