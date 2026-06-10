@@ -1,0 +1,7 @@
+/*
+ * Copyright (c) 2026 Besnovatyj. Licensed under the MIT License.
+ *
+ * Стили виджета дерева: целиком из npm-ядра. Yii2-специфичных стилей пока нет.
+ */
+
+@import "@besnovatyj/tree-widget-core/styles";

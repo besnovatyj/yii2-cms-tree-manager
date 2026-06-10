@@ -1,0 +1,43 @@
+{
+  "name": "besnovatyj/yii2-cms-tree-manager",
+  "description": "Добавление управления Nested Sets в другие модули Yii2 CMS.",
+  "version": "1.0.0",
+  "type": "yii2-extension",
+  "license": "MIT",
+  "authors": [
+    {
+      "name": "Besnovatyj",
+      "email": "metr31@yandex.ru"
+    }
+  ],
+  "minimum-stability": "stable",
+  "keywords": [
+    "yii2",
+    "tree-manager",
+    "nested-sets",
+    "cms"
+  ],
+  "config": {
+    "sort-packages": true,
+    "allow-plugins": {
+      "yiisoft/yii2-composer": true
+    },
+    "fxp-asset": {
+      "enabled": false
+    }
+  },
+  "require": {
+    "php": ">=8.4",
+    "yiisoft/yii2": "~2.0.0",
+    "yiisoft/yii2-bootstrap5": "~2.0.0",
+    "besnovatyj/yii2-nested-sets": "^1.0"
+  },
+  "require-dev": {
+    "roave/security-advisories": "dev-latest"
+  },
+  "autoload": {
+    "psr-4": {
+      "Besnovatyj\\TreeManager\\Manager\\": "src/nested-sets-manager/"
+    }
+  }
+}

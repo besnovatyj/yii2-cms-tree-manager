@@ -1,0 +1,5 @@
+# @see https://www.atlassian.com/ru/git/tutorials/saving-changes/gitignore#git-ignore-patterns
+
+node_modules/
+.idea/
+*.log
