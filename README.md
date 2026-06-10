@@ -21,8 +21,6 @@ assets/dist/       # собранный IIFE-бандл + CSS — его пуб�
 esbuild.js         # сборка assets/src -> assets/dist (бандлит @besnovatyj/tree-widget-core)
 package.json       # private, сборочный (не публикуется в npm)
 src/nested-sets-manager/   # PHP-фасад (подробный README и примеры интеграции — внутри)
-src/nested-sets-core/      # СТРАХОВКА до фазы 7 разделения (не используется, см. TODO.MD)
-src/widget/                # СТРАХОВКА до фазы 7 разделения (не используется, см. TODO.MD)
 docs/ACCEPTANCE-CHECKLIST.md  # чеклист приёмки изменений (фаза 0)
 TODO.MD            # план и журнал разделения на пакеты
 ```
