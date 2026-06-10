@@ -28,9 +28,16 @@
     ├─ controllers/backend/          → extends TreeController
     └─ views/backend/category/       → TreeWidget::widget([...])
 
-Пакет tree-manager
+Пакет besnovatyj/yii2-nested-sets (отдельный composer-пакет)
     │
-    ├─ nested-sets-core/             → NestedSetsService, NestedSetsRepository, NestedSetsColumnMap
+    └─ NestedSetsService, NestedSetsRepository, NestedSetsColumnMap, NestedSetsException
+
+Пакет @besnovatyj/tree-widget-core (npm)
+    │
+    └─ TS-виджет дерева (ITreeDataSource + HTTP-реализация); фасад бандлит его в assets/dist/
+
+Пакет tree-manager (этот)
+    │
     └─ nested-sets-manager/
         ├─ TreeManager.php           → Фасад CRUD (конфигурируется через DI)
         ├─ TreeController.php        → Generic контроллер с actions
