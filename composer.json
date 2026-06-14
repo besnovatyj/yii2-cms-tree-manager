@@ -11,6 +11,11 @@
     }
   ],
   "minimum-stability": "stable",
+  "extra": {
+    "bescms": {
+      "kind": "package"
+    }
+  },
   "keywords": [
     "yii2",
     "tree-manager",
