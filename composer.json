@@ -1,13 +1,12 @@
 {
   "name": "besnovatyj/yii2-cms-tree-manager",
   "description": "Добавление управления Nested Sets в другие модули Yii2 CMS.",
-  "version": "1.0.0",
   "type": "yii2-extension",
   "license": "MIT",
   "authors": [
     {
       "name": "Besnovatyj",
-      "email": "metr31@yandex.ru"
+      "email": "your-email@example.com"
     }
   ],
   "minimum-stability": "stable",
