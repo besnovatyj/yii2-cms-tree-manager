@@ -489,10 +489,10 @@ class TreeController extends Controller
      * Патч после перемещения узла
      *
      * @param Node $node Узел после перемещения
-     * @param int $oldTreeId ID дерева до перемещения
+     * @param int|null $oldTreeId ID дерева до перемещения (null в одно-древовидном режиме, когда tree не заполняется)
      * @return array
      */
-    protected function generatePatchAfterMove(Node $node, int $oldTreeId): array
+    protected function generatePatchAfterMove(Node $node, ?int $oldTreeId): array
     {
         $modelClass = $this->treeManager->getModelClass();
 
