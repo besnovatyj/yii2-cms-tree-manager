@@ -246,25 +246,27 @@ class TreeQueryScope
      *
      * Заменяет NestedSetsDropdownTrait и per-module CategoryQuery классы.
      *
+     * Порядок корректен для леса деревьев: деревья идут группами (по `sort_order` корня, затем по
+     * номеру дерева), внутри дерева — DFS по `lft`. Сортировать по одному `lft` при нескольких корнях
+     * нельзя — `lft` у каждого дерева начинается заново, и деревья перемешиваются; `sort_order` осмыслен
+     * только у корней, поэтому межтреевый порядок наводится в PHP ({@see orderRowsAsForest}).
+     *
      * @param string $nameAttribute Атрибут для отображения ('name', 'title')
      * @param callable|null $filter Callback для фильтрации: fn(ActiveQuery $query): void
      * @param int|null $excludeNodeId ID узла для исключения (вместе с потомками)
      * @param string $indent Символ отступа
-     * @return array<int, string> [id => 'отступ + название']
+     * @param string $keyAttribute Атрибут-ключ результата ('id' по умолчанию; напр. 'slug')
+     * @return array<int|string, string> [key => 'отступ + название']
      */
     public function dropdownTree(
         string    $nameAttribute = 'name',
         ?callable $filter = null,
         ?int      $excludeNodeId = null,
         string    $indent = '⚬ ',
+        string    $keyAttribute = 'id',
     ): array {
-        $orderBy = [];
-        if ($this->sortAttr !== null) {
-            $orderBy[$this->sortAttr] = SORT_ASC;
-        }
-        $orderBy[$this->leftAttr] = SORT_ASC;
-
-        $query = ($this->modelClass)::find()->orderBy($orderBy);
+        // Внутри дерева порядок задаёт lft (DFS); межтреевый порядок наводим в PHP.
+        $query = ($this->modelClass)::find()->orderBy([$this->leftAttr => SORT_ASC]);
 
         if ($filter !== null) {
             $filter($query);
@@ -277,11 +279,13 @@ class TreeQueryScope
             $rows = $this->excludeSubtreeFromRows($rows, $excludeNodeId);
         }
 
+        $rows = $this->orderRowsAsForest($rows);
+
         $result = [];
         foreach ($rows as $row) {
             $depth = (int)$row[$this->depthAttr];
             $prefix = $depth > 0 ? str_repeat($indent, $depth) . ' ' : '';
-            $result[(int)$row['id']] = $prefix . $row[$nameAttribute];
+            $result[$row[$keyAttribute]] = $prefix . $row[$nameAttribute];
         }
 
         return $result;
@@ -511,6 +515,39 @@ class TreeQueryScope
         if ($this->treeAttr !== null) {
             $query->andWhere([$this->treeAttr => $node->getAttribute($this->treeAttr)]);
         }
+    }
+
+    /**
+     * Упорядочить плоский список узлов как лес: деревья идут группами (по `sort_order` корня, затем по
+     * номеру дерева), внутри дерева сохраняется входной lft-порядок (DFS).
+     *
+     * @param array $rows Строки (asArray), уже отсортированные по lft
+     * @return array Те же строки в корректном для дерева порядке
+     */
+    private function orderRowsAsForest(array $rows): array
+    {
+        if ($this->treeAttr === null || $rows === []) {
+            return $rows;
+        }
+
+        $groups = [];    // tree => list<row> (входной lft-порядок сохраняется)
+        $rootSort = [];  // tree => sort_order корня (для межтреевого порядка)
+        foreach ($rows as $row) {
+            $tree = $row[$this->treeAttr];
+            $groups[$tree][] = $row;
+            if ((int)$row[$this->depthAttr] === 0) {
+                $rootSort[$tree] = ($this->sortAttr !== null) ? (int)($row[$this->sortAttr] ?? 0) : 0;
+            }
+        }
+
+        // Порядок деревьев: по sort_order корня, затем по номеру дерева (стабильно и предсказуемо).
+        uksort($groups, static function ($a, $b) use ($rootSort): int {
+            $sa = $rootSort[$a] ?? PHP_INT_MAX; // группа без видимого корня (напр. отфильтрован) — в конец
+            $sb = $rootSort[$b] ?? PHP_INT_MAX;
+            return [$sa, (int)$a] <=> [$sb, (int)$b];
+        });
+
+        return array_merge(...array_values($groups));
     }
 
     /**
